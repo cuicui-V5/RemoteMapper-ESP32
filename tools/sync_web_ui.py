@@ -235,6 +235,9 @@ USB_SHIM_SCRIPT = r"""
 
                 await port.open({ baudRate: 115200 });
                 try {
+                    // Assert DTR before RTS so ESP32-S3 USBCDC doesn't enter auto-reboot state machine (CDC_LINE_1/2)
+                    await port.setSignals({ dataTerminalReady: true, requestToSend: false });
+                    await new Promise(r => setTimeout(r, 30));
                     await port.setSignals({ dataTerminalReady: true, requestToSend: true });
                 } catch (_) {}
                 writer = port.writable.getWriter();

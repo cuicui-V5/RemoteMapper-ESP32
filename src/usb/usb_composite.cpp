@@ -68,6 +68,7 @@ void usb_composite_init(void) {
     });
 
 #if !ARDUINO_USB_CDC_ON_BOOT
+    USBSerial.enableReboot(false);
     USBSerial.begin();
 #endif
 
