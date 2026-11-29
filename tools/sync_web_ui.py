@@ -145,14 +145,14 @@ USB_SHIM_SCRIPT = r"""
                     const { value, done } = await reader.read();
                     if (done) break;
                     if (!value || value.length === 0) continue;
-                    console.log('[USB-API] RX chunk bytes:', value.length);
+                    console.debug('[USB-API] RX chunk bytes:', value.length);
                     buf += textDecoder.decode(value, { stream: true });
                     let idx;
                     while ((idx = buf.indexOf('\n')) >= 0) {
                         const line = buf.slice(0, idx).replace(/\r$/, '');
                         buf = buf.slice(idx + 1);
                         if (line.startsWith('@API ')) {
-                            console.log('[USB-API] RX @API:', line.slice(0, 120));
+                            console.debug('[USB-API] RX @API:', line.slice(0, 120));
                             try {
                                 const msg = JSON.parse(line.slice(5));
                                 const entry = pending.get(msg.id);
@@ -205,7 +205,7 @@ USB_SHIM_SCRIPT = r"""
                     return;
                 }
                 const id = nextReqId++;
-                const payload = JSON.stringify({ id, method, path, body: bodyStr || '' }) + '\n';
+                const payload = '@API ' + JSON.stringify({ id, method, path, body: bodyStr || '' }) + '\n';
                 const timer = setTimeout(() => {
                     if (pending.has(id)) {
                         pending.delete(id);
@@ -215,9 +215,9 @@ USB_SHIM_SCRIPT = r"""
                 pending.set(id, { resolve, reject, timer });
                 try {
                     const enc = new TextEncoder();
-                    console.log('[USB-API] TX:', payload.trim());
+                    console.debug('[USB-API] TX:', payload.trim());
                     await writer.write(enc.encode(payload));
-                    console.log('[USB-API] TX done:', id);
+                    console.debug('[USB-API] TX done:', id);
                 } catch (e) {
                     clearTimeout(timer);
                     pending.delete(id);
