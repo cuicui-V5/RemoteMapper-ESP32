@@ -102,6 +102,7 @@ USB_SHIM_SCRIPT = r"""
         let port = null;
         let reader = null;
         let writer = null;
+        let readLoopPromise = null;
         let readLoopRunning = false;
         let connected = false;
         let nextReqId = 1;
@@ -135,21 +136,22 @@ USB_SHIM_SCRIPT = r"""
         }
 
         async function readLoop(readable) {
-            const decoder = new TextDecoderStream();
-            const pipePromise = readable.pipeTo(decoder.writable).catch(() => {});
-            reader = decoder.readable.getReader();
+            const textDecoder = new TextDecoder('utf-8');
+            reader = readable.getReader();
             let buf = '';
             readLoopRunning = true;
             try {
                 while (readLoopRunning) {
                     const { value, done } = await reader.read();
                     if (done) break;
-                    buf += value;
+                    if (!value || value.length === 0) continue;
+                    buf += textDecoder.decode(value, { stream: true });
                     let idx;
                     while ((idx = buf.indexOf('\n')) >= 0) {
                         const line = buf.slice(0, idx).replace(/\r$/, '');
                         buf = buf.slice(idx + 1);
                         if (line.startsWith('@API ')) {
+                            console.debug('[USB-API] RX:', line.slice(0, 120));
                             try {
                                 const msg = JSON.parse(line.slice(5));
                                 const entry = pending.get(msg.id);
@@ -161,6 +163,8 @@ USB_SHIM_SCRIPT = r"""
                             } catch (e) {
                                 console.warn('[USB-API] Parse error:', e, line);
                             }
+                        } else if (line.length > 0) {
+                            console.debug('[USB-LOG]', line);
                         }
                     }
                 }
@@ -168,11 +172,12 @@ USB_SHIM_SCRIPT = r"""
                 console.warn('[USB-API] Read loop ended:', e);
             } finally {
                 readLoopRunning = false;
+                try { if (reader) reader.releaseLock(); } catch (_) {}
+                reader = null;
                 if (connected) {
                     handleUnexpectedDisconnect('USB 连接已断开（设备可能正在重启）');
                 }
             }
-            await pipePromise;
         }
 
         function handleUnexpectedDisconnect(reason) {
@@ -233,18 +238,26 @@ USB_SHIM_SCRIPT = r"""
                     return await navigator.serial.requestPort();
                 });
 
-                await port.open({ baudRate: 115200 });
+                await port.open({ baudRate: 115200, bufferSize: 16384 });
+                console.log('[USB-API] Port opened:', port.getInfo ? port.getInfo() : {});
                 try {
                     // Assert DTR before RTS so ESP32-S3 USBCDC doesn't enter auto-reboot state machine (CDC_LINE_1/2)
                     await port.setSignals({ dataTerminalReady: true, requestToSend: false });
-                    await new Promise(r => setTimeout(r, 30));
+                    await new Promise(r => setTimeout(r, 50));
                     await port.setSignals({ dataTerminalReady: true, requestToSend: true });
-                } catch (_) {}
+                    await new Promise(r => setTimeout(r, 50));
+                    if (port.getSignals) {
+                        console.log('[USB-API] Signals:', await port.getSignals());
+                    }
+                } catch (sigErr) {
+                    console.warn('[USB-API] setSignals warning:', sigErr);
+                }
                 writer = port.writable.getWriter();
                 connected = true;
-                readLoop(port.readable);
+                readLoopPromise = readLoop(port.readable);
 
                 updateUsbUi(true, '正在握手验证...');
+                console.log('[USB-API] Sending /api/status handshake...');
                 const res = await sendSerialApi('GET', '/api/status', '');
                 if (!res || res.status !== 200) {
                     throw new Error('设备未响应 @API 协议，请确认已刷入支持 USB 有线配置的最新固件');
@@ -276,8 +289,10 @@ USB_SHIM_SCRIPT = r"""
             connected = false;
             readLoopRunning = false;
             try { if (reader) await reader.cancel(); } catch (_) {}
+            try { if (readLoopPromise) await readLoopPromise; } catch (_) {}
+            readLoopPromise = null;
             try { if (writer) { writer.releaseLock(); } } catch (_) {}
-            try { if (port) await port.close(); } catch (_) {}
+            try { if (port) await port.close(); } catch (e) { console.warn('[USB-API] port.close:', e); }
             reader = null;
             writer = null;
             port = null;
