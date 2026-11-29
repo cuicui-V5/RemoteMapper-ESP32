@@ -330,19 +330,23 @@ D:\tool\RemoteMapper-ESP32/
 │   │   └── wifi_manager.cpp    # AP 192.168.4.1、DNS 强制门户与 mDNS
 │   ├── web/                    # 嵌入式 Web 控制台
 │   │   ├── web_ui.h            # HTML/CSS/JS 单页应用 (PROGMEM 存储)
+│   │   ├── api_router.h/.cpp   # 传输层无关的统一 RESTful API 路由层
 │   │   ├── web_server.h        # WebServer 接口
-│   │   └── web_server.cpp      # 18+ 条 RESTful API 路由处理
-│   └── cli/                    # 串口诊断模块
+│   │   └── web_server.cpp      # HTTP 80 端口与 OTA 上传接入
+│   └── cli/                    # 串口诊断与有线配置模块
 │       ├── cli_manager.h       # CDC CLI 接口
-│       └── cli_manager.cpp     # JSON 命令行解析器
-├── web-flasher/                # 网页端免驱在线刷机与官方展示门户
+│       └── cli_manager.cpp     # 命令行解析器 + @API JSON-RPC 有线配置桥接
+├── web-flasher/                # 网页端免驱在线刷机、有线配置与官方展示门户
 │   ├── index.html              # 官方产品主页 (SEO 优化、方案对比、教程指南)
 │   ├── flash.html              # 独立免驱在线刷机控制台 (Web Serial 驱动)
+│   ├── config.html             # USB 有线直连配置控制台 (由 tools/sync_web_ui.py 同步生成)
 │   ├── i18n.js                 # 客户端双语国际化引擎 (中英自适应、跨页同步)
 │   ├── esptool-bundle.js       # 浏览器端 WebAssembly/JS 版 esptool 烧录内核
 │   ├── robots.txt              # 搜索引擎爬虫抓取协议
 │   └── sitemap.xml             # 搜索引擎站点地图 (支持 hreflang 标注)
 ├── tools/                      # 自动化构建与发布脚本
+│   ├── git_version.py          # PlatformIO 预构建脚本 (自动注入 Git Hash 版本号)
+│   ├── sync_web_ui.py          # 将 web_ui.h 同步生成为 config.html
 │   └── publish.ps1             # 一键打包 Releases 并部署至 gh-pages 分支
 ├── pc_companion/               # PC 本地伴侣程序
 │   ├── remotemapper_host.py    # Win32 RegisterHotKey 高性能守护进程

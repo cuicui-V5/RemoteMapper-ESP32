@@ -264,6 +264,17 @@
 
 ---
 
+### 4.4 网络受限或打不开后台？使用 USB 有线直连配置
+
+如果你的台式机没有无线网卡、公司内网隔离、代理/VPN 劫持或设备关闭了 Wi-Fi，导致 `192.168.4.1` 与 `remotemapper.local` 均无法打开，可直接使用 **USB 有线直连配置**：
+
+1. **无需按 BOOT/RST**：保持开发板正常开机插在电脑原生 **`USB`** 口；
+2. **在线方式（推荐）**：使用 Chrome 或 Edge 浏览器打开 👉 **[https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)**；
+3. **纯离线无外网方式**：解压 `RemoteMapper-Flasher` 离线包，双击运行 **`USB有线配置.bat`**（基于 Windows 自带 PowerShell 起本地静态服务，无需 Python）；
+4. 点击页面顶部 **「🔌 连接 USB 设备」** 并在弹窗中选中设备串口，即可直接进行按键映射、蓝牙配对或配置家庭 Wi-Fi！
+
+---
+
 ## 第五章：Windows 声音与语音输入法配置
 
 ### 5.1 物理 UAC 1.0 硬件麦克风的工作逻辑

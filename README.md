@@ -9,12 +9,14 @@
 [![GitHub Release](https://img.shields.io/github/v/release/cuicui-V5/RemoteMapper-ESP32?color=06b6d4&label=Release&logo=github&style=flat-square)](https://github.com/cuicui-V5/RemoteMapper-ESP32/releases)
 [![Official Website](https://img.shields.io/badge/Website-Online-10b981?logo=googlechrome&logoColor=white&style=flat-square)](https://cuicui-v5.github.io/RemoteMapper-ESP32/)
 [![Web Flasher](https://img.shields.io/badge/Web%20Flasher-Ready-3b82f6?logo=espressif&logoColor=white&style=flat-square)](https://cuicui-v5.github.io/RemoteMapper-ESP32/flash.html)
+[![USB Config](https://img.shields.io/badge/USB%20Config-Web%20Serial-06b6d4?logo=usb&logoColor=white&style=flat-square)](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](./LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/cuicui-V5/RemoteMapper-ESP32?color=8b5cf6&logo=github&style=flat-square)](https://github.com/cuicui-V5/RemoteMapper-ESP32/stargazers)
 
 <p>
   <a href="https://cuicui-v5.github.io/RemoteMapper-ESP32/"><strong>🌐 官方网站</strong></a> •
   <a href="https://cuicui-v5.github.io/RemoteMapper-ESP32/flash.html"><strong>⚡ 网页在线刷机</strong></a> •
+  <a href="https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html"><strong>🔌 USB 有线配置后台</strong></a> •
   <a href="./TUTORIAL.md"><strong>📚 详细图文实战教程 (新手必读)</strong></a> •
   <a href="https://github.com/cuicui-V5/RemoteMapper-ESP32/releases"><strong>📦 离线固件下载</strong></a> •
   <a href="./DEVELOPMENT.md"><strong>📖 完整技术全景文档</strong></a>
@@ -79,8 +81,8 @@
   提供默认层与 4 个独立自定义层。每个按键均支持**单击、长按（200~2000ms 可调）与双击（100~600ms 可调）**。具备穿透继承、一次性层、闲置超时自动返回与 RGB 状态指示灯。
 * 📡 **局域网远程无线开机 (Wake-on-LAN / WOL)**  
   可将任意按键（甚至长按动作）绑定为局域网网络唤醒魔术包（Magic Packet）。无论电脑处于关机（S5）还是睡眠状态，轻按遥控器即可唤醒开机。
-* 🌐 **内置嵌入式可视化 Web 控制台**  
-  ESP32 固件集成 Web 服务器与 AP 热点（`RemoteMapper-AP`）。手机或电脑连接后在网页中即可直观修改按键映射，**设备连入家庭路由器后自动关闭 AP 射频以降低发热与功耗**。配置存储于 Flash NVS 掉电不丢。
+* 🌐 **内置嵌入式可视化 Web 控制台 + USB 有线直连配置**  
+  ESP32 固件集成 Web 服务器与 AP 热点（`RemoteMapper-AP`）。手机或电脑连接后在网页中即可直观修改按键映射，**设备连入家庭路由器后自动关闭 AP 射频以降低发热与功耗**；若台式机无无线网卡或网络环境受限，也可直接打开 **[🔌 USB 有线配置控制台](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)**（正常插线即可，无需按 BOOT/RST），通过 USB 数据线完成全部配置。配置存储于 Flash NVS 掉电不丢。
 * 🔋 **遥控器电量实时监控与低电量预警**  
   自动监听 BLE 标准电池服务，Web 后台实时展示内置锂电池电量百分比；当遥控器电量 $\le 15\%$ 时，板载 RGB 指示灯以双闪白光警示插线充电。
 * 🧩 **主流 ESP32-S3 硬件全系支持**  
@@ -119,6 +121,7 @@
 1. **重启设备**：固件烧录完成后，按一下开发板上的 **【RST】** 实体按键启动系统（板载 RGB 彩灯亮起即进入就绪状态）。
 2. **连接配置热点**：使用手机或电脑连接名为 **`RemoteMapper-AP`** 的 Wi-Fi 热点（默认无密码）。
 3. **打开 Web 后台**：浏览器访问 **`http://192.168.4.1/`**（或局域网域名 **`http://remotemapper.local/`**）。可在后台「网络设置」中将设备连入家庭 Wi-Fi。
+   > 💡 **打不开后台或电脑无无线网卡？** 可直接使用 **[🔌 USB 有线配置控制台](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)**（Chrome/Edge 打开后点击「连接 USB 设备」即可，无需按 BOOT/RST；纯离线电脑可运行离线包中的 `USB有线配置.bat`）。
 4. **一键配对遥控器**：
    * 拿起小米遥控器 2 Pro，**同时按住「主页键」与「菜单键」持续约 3~5 秒**；
      > *(★ 注意：该款遥控器进入配对广播时表面**没有任何声光提示或指示灯反馈**，这是完全正常的物理特性，直接按住几秒即可)*
@@ -155,6 +158,9 @@ monitor.bat
 ---
 
 ## 📝 更新日志
+
+### 2026-11-29
+* **新增 USB 有线直连配置方案**（[在线控制台](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)）：针对无无线网卡台式机或局域网/mDNS 访问异常场景，基于 ESP32-S3 原生 USB CDC 串口新增 `@API` JSON-RPC 桥接通道与前端 Web Serial 代理，正常插线即用（无需按 BOOT/RST、无需 Wi-Fi），并在离线包 `RemoteMapper-Flasher` 中配套提供零依赖的 `USB有线配置.bat`；同时新增打包 Git Hash 自动版本号与控制台右上角在线更新检测。
 
 ### 2026-11-28
 * **修复电脑关机/重启后 USB 失灵问题**：重构 `usb_composite_task()` 休眠与唤醒恢复逻辑，移除原先在 SOF 恢复时强行拉低 D+/D- 并 `esp_restart()` 的机制，改为 TinyUSB 协议栈级端点清理与软重连（`tud_disconnect`/`tud_connect`）；同时延后 `usb_composite_init()` 至系统初始化完成之后，避免 BIOS 与系统交接期枚举超时导致需要重新插拔。

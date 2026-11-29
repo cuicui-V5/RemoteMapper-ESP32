@@ -25,22 +25,24 @@
 
 4. 刷机完成后配置：
    - 按一下开发板上的【RST】按键重启设备；
-   - 手机或电脑搜索 WiFi 热点：RemoteMapper-AP（初始无密码）；
-   - 浏览器打开后台：http://192.168.4.1 或 http://remotemapper.local 进行按键映射与蓝牙遥控器配对；
-   - 连接家庭 Wi-Fi 后热点会自动关闭以降低功耗，后续请使用分配的局域网 IP 或 http://remotemapper.local 访问。
+   - 【方式 A - 无线后台】手机或电脑搜索 WiFi 热点：RemoteMapper-AP（初始无密码），浏览器打开 http://192.168.4.1 或 http://remotemapper.local 进行按键映射与蓝牙遥控器配对；连接家庭 Wi-Fi 后热点会自动关闭以降低功耗，后续请使用分配的局域网 IP 或 http://remotemapper.local 访问。
+   - 【方式 B - USB 有线配置（推荐备选 / 网络异常兜底）】无需 Wi-Fi、无需按 BOOT/RST，直接双击本目录下的【USB有线配置.bat】（或用 Chrome/Edge 打开 https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html ），点击「连接 USB 设备」即可有线配置全部功能。
 
 四、目录结构说明
 RemoteMapper-Flasher/
 ├── 一键烧录.bat         # 主刷机程序（全中文向导式交互）
+├── USB有线配置.bat      # 纯离线 USB 有线配置控制台启动器（零 Python 依赖）
 ├── flash.bat            # 快速入口脚本
+├── config.html          # 本地有线配置控制台页面（供 USB有线配置.bat 加载）
 ├── 使用说明.txt         # 本使用指南文档
 ├── bin/                 # 预编译各型号完整固件镜像
 │   ├── RemoteMapper_ESP32S3_N16R8_full.bin
 │   ├── RemoteMapper_ESP32S3_N8R8_full.bin
 │   ├── RemoteMapper_ESP32S3_N8R2_full.bin
 │   └── RemoteMapper_ESP32S3_N4R2_full.bin
-└── tools/               # 烧录工具
-    └── esptool.exe      # 乐鑫官方独立免依赖烧录工具
+└── tools/               # 烧录与本地配置辅助工具
+    ├── esptool.exe      # 乐鑫官方独立免依赖烧录工具
+    └── usb_config_server.ps1  # PowerShell 本地 HTTP 服务脚本
 
 五、常见问题排查
 1. 提示未检测到任何可用串口？
