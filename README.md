@@ -160,17 +160,40 @@ monitor.bat
 ## 📝 更新日志
 
 ### 2026-11-29
-* **新增 USB 有线直连配置方案**（[在线控制台](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)）：针对无无线网卡台式机或局域网/mDNS 访问异常场景，基于 ESP32-S3 原生 USB CDC 串口新增 `@API` JSON-RPC 桥接通道与前端 Web Serial 代理，正常插线即用（无需按 BOOT/RST、无需 Wi-Fi），并在离线包 `RemoteMapper-Flasher` 中配套提供零依赖的 `USB有线配置.bat`；同时新增打包 Git Hash 自动版本号与控制台右上角在线更新检测。
+* **新增 USB 有线直连配置方案**（[在线控制台](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)）：抽取传输层无关的统一 API 路由 `api_router`，基于 ESP32-S3 原生 USB CDC 串口新增 `@API` JSON-RPC 桥接通道与 TinyUSB `tud_cdc_n_write` 免 DTR 直通发送，配合前端 Web Serial `fetch` 代理实现完整有线后台配置（无需 Wi-Fi、无需按 BOOT/RST）；并在离线包 `RemoteMapper-Flasher` 中新增零依赖 `USB有线配置.bat`。
 
 ### 2026-11-28
+* **自动化 Git Hash 版本号与在线更新检测**：引入 PlatformIO 预构建脚本 `git_version.py` 自动注入当前 Git Commit Hash 作为固件版本号，网页刷机平台展示最新版本号与提交说明，Web 控制台右上角新增在线更新检测与一键跳转刷机按钮。
 * **修复电脑关机/重启后 USB 失灵问题**：重构 `usb_composite_task()` 休眠与唤醒恢复逻辑，移除原先在 SOF 恢复时强行拉低 D+/D- 并 `esp_restart()` 的机制，改为 TinyUSB 协议栈级端点清理与软重连（`tud_disconnect`/`tud_connect`）；同时延后 `usb_composite_init()` 至系统初始化完成之后，避免 BIOS 与系统交接期枚举超时导致需要重新插拔。
 
 ### 2026-11-27
 * **新增 Home Assistant 智能家居实体触发**（PR #19）：在「高级扩展 → 连接到 Home Assistant」中支持配置 HA 地址与长期访问令牌，支持将单个或多个 `light.*` / `button.*` 实体绑定到遥控器按键（独立后台异步任务执行，不阻塞蓝牙与音频流水线）。
 * **新增板载 RGB 灯光亮度调节**（#23）：在「Wi-Fi 与系统配置 → 系统控制」新增 `0%~100%` 实时亮度调节滑块（设为 `0%` 可完全关闭指示灯），配置自动持久化至 NVS。
-* **新增连击触发模式**（#22）：动作模式新增「连击」卡片，支持**按住连发**（按住持续触发、松开停止）与**切换连发**（按一下开启、再按停止）两种子模式，支持 `20ms ~ 2000ms` 间隔调节。
-* **新增 AHK 风格按键宏序列**（#22）：启用「高级扩展 → ⌨️ 按键宏序列」，支持 AutoHotkey 常用语法（`^`/`+`/`!`/`#`、`{Enter}`/`{Tab}`/`{F1~F12}`、`{Ctrl down}a{Ctrl up}`、`{Sleep 100}`、`{Enter 3}` 及英文文本输入），由独立后台任务异步执行。
-* **固件发布同步**：已构建全型号（`N16R8` / `N8R8` / `N8R2` / `N4R2`）最新固件并同步至 [GitHub Releases](https://github.com/cuicui-V5/RemoteMapper-ESP32/releases/tag/release) 与 [网页在线刷机平台](https://cuicui-v5.github.io/RemoteMapper-ESP32/flash.html)。
+* **新增连击触发模式与 AHK 风格按键宏序列**（#22）：动作模式新增「连击」（支持按住连发 / 切换连发，`20ms ~ 2000ms` 间隔调节）；启用「高级扩展 → ⌨️ 按键宏序列」支持 `^`/`+`/`!`/`#`、`{Enter}`/`{Tab}`/`{F1~F12}`、`{Ctrl down}a{Ctrl up}`、`{Sleep 100}`、`{Enter 3}` 及英文文本输入。
+
+### 2026-10-18 ~ 2026-10-20
+* **新增保姆级图文实战教程**（[TUTORIAL.md](./TUTORIAL.md)）：涵盖开发板选型、网页刷机、小米 RC003 无反馈配对特性、AI 语音输入法（微信/讯飞/网易叭哥说/AutoGLM）、板载 RGB 灯光颜色说明与 AutoHotkey 进阶联动。
+* **修饰键扩展与稳定性修复**：快捷键菜单新增右修饰键（`RWin`/`RCtrl`/`RAlt`/`RShift`）与 `RAlt + ,` 预设，修复纯修饰键持久化与语音热键显示异常；增强 NVS 损坏自愈并在网页刷机完成后主动释放串口占用。
+
+### 2026-10-15
+* **上线零依赖网页端在线刷机平台与官方门户**（`web-flasher/` + `gh-pages`）：基于 Web Serial API 实现浏览器免驱动一键烧录与芯片型号自动探测，支持中英双语自适应；Consumer 多媒体控制升级为原生按住直通连发。
+
+### 2026-09-23 ~ 2026-09-29
+* **网页 OTA 升级与全量/安全配置备份恢复**：新增 Web OTA 在线升级（带安全启动与回滚保护）及配置 JSON 导入/导出；`RemoteMapper-Flasher` 新增保留 NVS 配置的分段升级刷机模式。
+* **硬件型号与快捷预设扩展**：新增 `ESP32-S3 N8R8` 编译与刷机支持、`flash.bat` 串口自动识别；扩展纯修饰键、`Win` 系统快捷键与窗口管理预设。
+* **语音输入双模式与 Wi-Fi 功耗优化**：语音键支持按住/单击切换双模式（#13）；STA 连入家庭路由器后自动关闭 `RemoteMapper-AP` 热点并支持 `http://remotemapper.local` mDNS 域名访问。
+
+### 2026-09-07 ~ 2026-09-14
+* **局域网 WOL 远程开机与遥控器电量监控**：支持绑定任意按键向局域网发送 Wake-on-LAN 魔术包无线开机；自动监听 BLE 电池服务，低电量（$\le 15\%$）触发板载白灯双闪预警。
+* **USB CDC 命令行与 Wi-Fi 全局开关**（PR #4）：新增串口 CLI 控制台（支持开关 Wi-Fi 射频与按需休眠策略），解决长时间无需后台时射频发热与功耗问题。
+* **BLE 深度休眠、音频与 HID 稳定性修复**：消除 60s 空闲轮询实现遥控器真深度休眠、修复配对死锁与邻近设备误抢占、解决 ATVV 白噪声及长时间运行后 HID 端点错乱导致的语音键/键盘卡死问题；推出 `RemoteMapper-Flasher` 免环境绿色刷机包。
+
+### 2026-09-04 ~ 2026-09-06
+* **5 层独立宏映射系统与 AP WPA2 加密**：支持默认层 + 4 个独立自定义层（穿透继承、一次性层、闲置超时自动返回、图层颜色指示灯）；支持为 `RemoteMapper-AP` 设置 WPA2 密码；新增 `N8R2` / `N4R2` 型号支持。
+* **音频爆音与 2.4GHz 干扰优化**：加入 150ms 前置静音消隐、10ms 淡入平滑、Declip 削顶消除与动态 AGC；优化 BLE 扫描占空比解决与 SoftAP 丢包冲突。
+
+### 2026-08-27 ~ 2026-09-01
+* **项目初始化与核心架构里程碑**：完成 ESP32-S3 原生 USB 复合设备（UAC 1.0 免驱物理麦克风 + HID 键盘/多媒体）、小米蓝牙遥控器 BLE SMP 加密绑定与 HOGP/ATVV 报文捕获、1:1 虚拟遥控器 Web 控制台（单击/长按/双击录制）、Flash NVS 自愈存储、双核无锁化重构及 `pc_companion` PC 伴侣程序（F13~F24 扩展映射）。
 
 ---
 
