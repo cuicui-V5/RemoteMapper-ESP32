@@ -48,7 +48,7 @@ static void cli_write_line(const String& line, CliPort port = CLI_PORT_UART, boo
         write_chunked(Serial, line);
     }
 #if !ARDUINO_USB_CDC_ON_BOOT
-    if ((both || port == CLI_PORT_USB) && USBSerial) {
+    if ((!both && port == CLI_PORT_USB) || (both && USBSerial)) {
         write_chunked(USBSerial, line);
     }
 #endif
@@ -351,11 +351,9 @@ void cli_manager_task(void) {
         cli_feed_char(c, s_uart_buffer, CLI_PORT_UART);
     }
 #if !ARDUINO_USB_CDC_ON_BOOT
-    if (USBSerial) {
-        while (USBSerial.available() > 0) {
-            char c = (char)USBSerial.read();
-            cli_feed_char(c, s_usb_buffer, CLI_PORT_USB);
-        }
+    while (USBSerial.available() > 0) {
+        char c = (char)USBSerial.read();
+        cli_feed_char(c, s_usb_buffer, CLI_PORT_USB);
     }
 #endif
 }

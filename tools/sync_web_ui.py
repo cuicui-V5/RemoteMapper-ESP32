@@ -234,6 +234,9 @@ USB_SHIM_SCRIPT = r"""
                 });
 
                 await port.open({ baudRate: 115200 });
+                try {
+                    await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+                } catch (_) {}
                 writer = port.writable.getWriter();
                 connected = true;
                 readLoop(port.readable);
@@ -255,9 +258,12 @@ USB_SHIM_SCRIPT = r"""
             } catch (err) {
                 console.error('[USB-API] Connect failed:', err);
                 if (err && err.name === 'NotFoundError') return;
-                const msg = (err && err.message && err.message.includes('Failed to open serial port'))
+                const rawMsg = (err && err.message) ? err.message : '连接失败';
+                const msg = rawMsg.includes('Failed to open serial port')
                     ? '串口打开失败：请关闭占用该串口的其他程序（如串口监视器或刷机页）后重试。'
-                    : (err.message || '连接失败');
+                    : rawMsg.includes('timeout')
+                    ? 'USB 握手超时：请确认①开发板已刷入支持 USB 有线配置的最新固件（请先前往「网页刷机」升级）；②数据线插在开发板的【USB】口（非 COM/UART 口）。'
+                    : rawMsg;
                 alert(msg);
                 await window.__rmUsbDisconnect();
             }
