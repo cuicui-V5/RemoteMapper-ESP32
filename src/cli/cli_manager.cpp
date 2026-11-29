@@ -10,6 +10,7 @@
 #include <ArduinoJson.h>
 #include <ctype.h>
 #include <USBCDC.h>
+#include "tusb.h"
 
 #if !ARDUINO_USB_CDC_ON_BOOT
 extern USBCDC USBSerial;
@@ -43,13 +44,45 @@ static void write_chunked(Print& out, const String& data) {
     out.write((const uint8_t*)"\n", 1);
 }
 
+static void write_usb_cdc_raw(const String& data) {
+    if (!tud_ready()) return;
+    const size_t len = data.length();
+    const char* ptr = data.c_str();
+    size_t offset = 0;
+    uint32_t start = millis();
+    while (offset < len) {
+        size_t avail = tud_cdc_n_write_available(0);
+        if (avail == 0) {
+            tud_cdc_n_write_flush(0);
+            if (millis() - start > 500) break;
+            delay(1);
+            continue;
+        }
+        size_t chunk = len - offset;
+        if (chunk > avail) chunk = avail;
+        size_t written = tud_cdc_n_write(0, ptr + offset, chunk);
+        offset += written;
+        tud_cdc_n_write_flush(0);
+        start = millis();
+    }
+    uint32_t nl_start = millis();
+    while (tud_cdc_n_write_available(0) == 0 && (millis() - nl_start) < 100) {
+        tud_cdc_n_write_flush(0);
+        delay(1);
+    }
+    if (tud_cdc_n_write_available(0) > 0) {
+        tud_cdc_n_write(0, "\n", 1);
+        tud_cdc_n_write_flush(0);
+    }
+}
+
 static void cli_write_line(const String& line, CliPort port = CLI_PORT_UART, bool both = true) {
     if (both || port == CLI_PORT_UART) {
         write_chunked(Serial, line);
     }
 #if !ARDUINO_USB_CDC_ON_BOOT
     if ((!both && port == CLI_PORT_USB) || (both && USBSerial)) {
-        write_chunked(USBSerial, line);
+        write_usb_cdc_raw(line);
     }
 #endif
 }
