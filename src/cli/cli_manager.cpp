@@ -1,6 +1,7 @@
 #include "cli_manager.h"
 #include "version.h"
 #include "wifi/wifi_manager.h"
+#include "web/api_router.h"
 #include "log/app_log.h"
 #include "ble/ble_remote_client.h"
 #include "audio/audio_pipeline.h"
@@ -16,29 +17,120 @@ extern USBCDC USBSerial;
 
 extern key_mapper_engine_t g_key_engine;
 
-static String s_input_buffer = "";
+enum CliPort {
+    CLI_PORT_UART = 0,
+    CLI_PORT_USB  = 1
+};
 
-static void handle_command(const String& line);
+static String s_uart_buffer = "";
+static String s_usb_buffer  = "";
 
-static void cli_write_line(const String& line) {
-    Serial.println(line);
+static void handle_command(const String& line, CliPort port);
+
+static void write_chunked(Print& out, const String& data) {
+    const size_t len = data.length();
+    const char* ptr = data.c_str();
+    size_t offset = 0;
+    while (offset < len) {
+        size_t chunk = len - offset;
+        if (chunk > 256) chunk = 256;
+        out.write((const uint8_t*)(ptr + offset), chunk);
+        offset += chunk;
+        if (offset < len) {
+            delay(1);
+        }
+    }
+    out.write((const uint8_t*)"\n", 1);
+}
+
+static void cli_write_line(const String& line, CliPort port = CLI_PORT_UART, bool both = true) {
+    if (both || port == CLI_PORT_UART) {
+        write_chunked(Serial, line);
+    }
 #if !ARDUINO_USB_CDC_ON_BOOT
-    if (USBSerial) {
-        USBSerial.println(line);
+    if ((both || port == CLI_PORT_USB) && USBSerial) {
+        write_chunked(USBSerial, line);
     }
 #endif
 }
 
-static void cli_feed_char(char c) {
+static void handle_api_frame(const String& payload, CliPort port) {
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, payload);
+    if (err) {
+        cli_write_line("@API {\"id\":0,\"status\":400,\"body\":{\"error\":\"invalid_api_frame\"}}", port, false);
+        return;
+    }
+
+    int64_t id = doc["id"] | 0;
+    String method = doc["method"] | "GET";
+    String path   = doc["path"]   | "";
+    String body   = "";
+    if (doc["body"].is<const char*>()) {
+        body = doc["body"].as<String>();
+    } else if (!doc["body"].isNull()) {
+        serializeJson(doc["body"], body);
+    }
+
+    if (!path.startsWith("/api/")) {
+        cli_write_line(String("@API {\"id\":") + String((long)id) + ",\"status\":404,\"body\":{\"error\":\"not_found\"}}", port, false);
+        return;
+    }
+
+    ApiResponse resp = api_dispatch(method, path, body);
+
+    String frame;
+    frame.reserve(resp.body.length() + 96);
+    frame += "@API {\"id\":";
+    frame += String((long)id);
+    frame += ",\"status\":";
+    frame += String(resp.status);
+    if (resp.filename.length() > 0) {
+        frame += ",\"filename\":\"";
+        frame += resp.filename;
+        frame += "\"";
+    }
+    frame += ",\"body\":";
+    String trimmed = resp.body;
+    trimmed.trim();
+    if (trimmed.length() > 0 && (trimmed[0] == '{' || trimmed[0] == '[')) {
+        frame += trimmed;
+    } else {
+        JsonDocument bodyDoc;
+        bodyDoc.set(resp.body);
+        String quoted;
+        serializeJson(bodyDoc, quoted);
+        frame += quoted;
+    }
+    frame += "}";
+
+    cli_write_line(frame, port, false);
+
+    if (resp.reboot_after) {
+#if !ARDUINO_USB_CDC_ON_BOOT
+        if (port == CLI_PORT_USB && USBSerial) USBSerial.flush();
+#endif
+        Serial.flush();
+        delay(350);
+        ESP.restart();
+    }
+}
+
+static void cli_feed_char(char c, String& buf, CliPort port) {
     if (c == '\r' || c == '\n') {
-        if (s_input_buffer.length() > 0) {
-            handle_command(s_input_buffer);
-            s_input_buffer = "";
+        if (buf.length() > 0) {
+            handle_command(buf, port);
+            buf = "";
         }
     } else {
-        s_input_buffer += c;
-        if (s_input_buffer.length() > 250) {
-            s_input_buffer = "";
+        size_t max_len = buf.startsWith("@API ") ? 32768 : 256;
+        if (buf.length() < max_len) {
+            buf += c;
+        } else {
+            buf = "";
+            if (max_len > 256) {
+                cli_write_line("@API {\"id\":0,\"status\":413,\"body\":{\"error\":\"payload_too_large\"}}", port, false);
+            }
         }
     }
 }
@@ -177,7 +269,12 @@ static void handle_log_command(const String& arg) {
     }
 }
 
-static void handle_command(const String& line) {
+static void handle_command(const String& line, CliPort port) {
+    if (line.startsWith("@API ")) {
+        handle_api_frame(line.substring(5), port);
+        return;
+    }
+
     String cmd = line;
     cmd.trim();
     if (cmd.length() == 0) return;
@@ -244,19 +341,20 @@ static void handle_command(const String& line) {
 extern "C" {
 
 void cli_manager_init(void) {
-    s_input_buffer.reserve(256);
+    s_uart_buffer.reserve(256);
+    s_usb_buffer.reserve(1024);
 }
 
 void cli_manager_task(void) {
     while (Serial.available() > 0) {
         char c = (char)Serial.read();
-        cli_feed_char(c);
+        cli_feed_char(c, s_uart_buffer, CLI_PORT_UART);
     }
 #if !ARDUINO_USB_CDC_ON_BOOT
     if (USBSerial) {
         while (USBSerial.available() > 0) {
             char c = (char)USBSerial.read();
-            cli_feed_char(c);
+            cli_feed_char(c, s_usb_buffer, CLI_PORT_USB);
         }
     }
 #endif

@@ -29,3 +29,4 @@ RemoteMapper-Flasher/bin/
 # Generated web-flasher deployment metadata
 web-flasher/version.json
 web-flasher/firmware/
+RemoteMapper-Flasher/config.html

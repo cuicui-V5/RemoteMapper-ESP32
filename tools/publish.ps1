@@ -117,7 +117,21 @@ if (-not $SkipBuild) {
 
 Write-Host "目标 Release 标签: [$TagName]" -ForegroundColor Magenta
 Write-Host "----------------------------------------------------------------------" -ForegroundColor DarkGray
-Write-Host "[1/3] 正在本地极速打包免环境刷机包..." -ForegroundColor Cyan
+Write-Host "[1/3] 正在同步有线配置页面并本地极速打包免环境刷机包..." -ForegroundColor Cyan
+
+# 同步 web-flasher/config.html 并复制到离线包目录供 USB有线配置.bat 使用
+$pyExe = "python"
+$venvPy = Join-Path $rootDir ".venv\Scripts\python.exe"
+if (Test-Path -LiteralPath $venvPy) { $pyExe = $venvPy }
+& $pyExe (Join-Path $rootDir "tools\sync_web_ui.py")
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "[ERROR] sync_web_ui.py 执行失败！" -ForegroundColor Red
+    exit 1
+}
+$configHtmlSrc = Join-Path $webFlasherDir "config.html"
+if (Test-Path -LiteralPath $configHtmlSrc) {
+    Copy-Item $configHtmlSrc (Join-Path $flasherDir "config.html") -Force
+}
 
 # 清理旧临时文件
 if (Test-Path -LiteralPath $sevenZipFile) { Remove-Item $sevenZipFile -Force }
@@ -196,6 +210,9 @@ try {
     Copy-Item "$webFlasherDir\index.html" "$ghPagesTempDir\" -Force
     if (Test-Path -LiteralPath "$webFlasherDir\flash.html") {
         Copy-Item "$webFlasherDir\flash.html" "$ghPagesTempDir\" -Force
+    }
+    if (Test-Path -LiteralPath "$webFlasherDir\config.html") {
+        Copy-Item "$webFlasherDir\config.html" "$ghPagesTempDir\" -Force
     }
     if (Test-Path -LiteralPath "$webFlasherDir\i18n.js") {
         Copy-Item "$webFlasherDir\i18n.js" "$ghPagesTempDir\" -Force

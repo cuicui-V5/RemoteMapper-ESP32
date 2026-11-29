@@ -185,6 +185,13 @@
    * **`http://192.168.4.1/`**
 4. 此时即可看到深色科技风的 RemoteMapper Web 控制台首页。
 
+> [!TIP]
+> **电脑没有无线网卡、局域网/热点打不开后台？试试「USB 有线直连配置」**
+> 无需 Wi-Fi、无需配置网络、**也无需按 BOOT/RST 按键**：
+> 1. 直接将开发板正常插在电脑 USB 口上；
+> 2. 使用 Chrome 或 Edge 浏览器打开在线有线控制台：**[https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)**（纯离线无外网电脑可解压 `RemoteMapper-Flasher` 离线包并双击 **`USB有线配置.bat`**）；
+> 3. 点击顶部 **「🔌 连接 USB 设备」** 选中串口，即可直接进行改键、配对遥控器或帮设备配置家庭 Wi-Fi！
+
 ---
 
 ### 3.2 小米遥控器 2 Pro 的物理特性说明（极其重要）

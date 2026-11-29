@@ -19,6 +19,7 @@ const TRANSLATIONS = {
     'hero.title': 'Windows 下小米蓝牙遥控器<br><span class="gradient-text">最佳物理级硬件桥接方案</span>',
     'hero.subtitle': '基于 ESP32-S3 原生 USB OTG。彻底告别 Windows 内核丢键与虚拟声卡高延迟难题，将遥控器信号直接重映射为标准免驱物理麦克风（UAC 1.0）与 HID 键盘/多媒体设备。即插即用，游戏反作弊完全免疫。',
     'hero.btn_flasher': '立刻使用 (选择刷机方式)',
+    'hero.btn_usb_config': '🔌 USB 有线配置后台',
     'hero.btn_tutorial': '查看配置教学',
     'hero.btn_star': '⭐ Star 关注项目',
     'hero.pill_uac': '免驱 UAC 1.0 物理麦克风',
@@ -132,6 +133,7 @@ const TRANSLATIONS = {
     // 刷机平台专用 (flash.html)
     'flash.brand_subtitle': '免驱动网页端一键刷机平台 (Web Serial Flasher)',
     'flash.nav_home': '🏠 返回项目官网',
+    'flash.nav_usb_config': '🔌 USB 有线配置',
     'flash.nav_tutorial': '📖 实战教程',
     'flash.serial_ready': 'Web Serial API 就绪',
     'flash.unsupported': '当前浏览器不支持 Web Serial 串口通信。请使用 <strong>Chrome、Edge、Brave 或 Opera 浏览器（PC 端）</strong> 访问本页面以进行线刷。',
@@ -188,6 +190,7 @@ const TRANSLATIONS = {
     'hero.title': 'Xiaomi Bluetooth Remote on Windows<br><span class="gradient-text">The Ultimate Hardware Bridge Solution</span>',
     'hero.subtitle': 'Powered by ESP32-S3 Native USB OTG. Eliminates Windows kernel key-drop & virtual audio latency. Directly remaps remote signals to a driverless physical microphone (UAC 1.0) and standard HID keyboard/multimedia devices. Plug-and-play, completely immune to anti-cheat.',
     'hero.btn_flasher': 'Get Started (Choose Flasher)',
+    'hero.btn_usb_config': '🔌 USB Wired Config',
     'hero.btn_tutorial': 'Setup Guide',
     'hero.btn_star': '⭐ Star on GitHub',
     'hero.pill_uac': 'Driverless UAC 1.0 Physical Mic',
@@ -301,6 +304,7 @@ const TRANSLATIONS = {
     // Flasher Platform Specific (flash.html)
     'flash.brand_subtitle': 'Driverless Web Serial Flasher Tool',
     'flash.nav_home': '🏠 Back to Official Site',
+    'flash.nav_usb_config': '🔌 USB Wired Config',
     'flash.nav_tutorial': '📖 Tutorial',
     'flash.serial_ready': 'Web Serial API Ready',
     'flash.unsupported': 'Web Serial is not supported in this browser. Please use <strong>Chrome, Edge, Brave or Opera on desktop</strong> to flash firmware.',
