@@ -36,6 +36,22 @@ static bool wifi_is_valid_timeout(uint32_t minutes) {
            minutes == 10 || minutes == 30;
 }
 
+static void wifi_restart_mdns(void) {
+    if (s_mdns_started) {
+        MDNS.end();
+        s_mdns_started = false;
+    }
+    if (MDNS.begin(MDNS_HOSTNAME)) {
+        MDNS.addService("http", "tcp", 80);
+        s_mdns_started = true;
+        app_log("WIFI", "mDNS responder active: http://%s.local (IP: %s)",
+                MDNS_HOSTNAME,
+                (WiFi.status() == WL_CONNECTED)
+                    ? WiFi.localIP().toString().c_str()
+                    : WiFi.softAPIP().toString().c_str());
+    }
+}
+
 static void wifi_start_ap(const String& ap_pass) {
     if (s_ap_running) {
         s_dns_server.stop();
@@ -63,6 +79,7 @@ static void wifi_stop_ap(void) {
     s_ap_running = false;
     app_log("WIFI", "STA connected! SoftAP '%s' closed to optimize power.", AP_SSID);
     app_log("WIFI", "Access Web UI via: http://%s or http://%s.local", WiFi.localIP().toString().c_str(), MDNS_HOSTNAME);
+    wifi_restart_mdns();
 }
 
 static void wifi_apply_config(void) {

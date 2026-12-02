@@ -13,6 +13,13 @@ try {
     $gitDate = (& git -C $rootDir log -1 --pretty=%cd --date=format:"%Y-%m-%d %H:%M:%S").Trim()
 } catch {}
 
+$firmwareVer = $gitHash
+$buildVerFile = Join-Path $flasherDir "bin\build_version.txt"
+if (Test-Path -LiteralPath $buildVerFile) {
+    $bv = (Get-Content -LiteralPath $buildVerFile -Raw).Trim()
+    if ($bv) { $firmwareVer = $bv }
+}
+
 try {
     $pyExe = "python"
     $venvPy = Join-Path $rootDir ".venv\Scripts\python.exe"
@@ -32,8 +39,8 @@ try {
     New-Item -ItemType Directory -Path $firmwareDestDir -Force | Out-Null
 
     $versionJsonStr = ([ordered]@{
-        version = $gitHash
-        commit = $gitHash
+        version = $firmwareVer
+        commit = $firmwareVer
         commit_date = $gitDate
         commit_message = $gitMsg
         flash_url = "https://cuicui-v5.github.io/RemoteMapper-ESP32/flash.html"

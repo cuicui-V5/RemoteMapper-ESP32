@@ -234,12 +234,7 @@ USB_SHIM_SCRIPT = r"""
                 return;
             }
             try {
-                port = await navigator.serial.requestPort({
-                    filters: [{ usbVendorId: 0x303A }]
-                }).catch(async (err) => {
-                    if (err && err.name === 'NotFoundError') throw err;
-                    return await navigator.serial.requestPort();
-                });
+                port = await navigator.serial.requestPort();
 
                 await port.open({ baudRate: 115200, bufferSize: 16384 });
                 console.log('[USB-API] Port opened:', port.getInfo ? port.getInfo() : {});

@@ -53,24 +53,6 @@ Write-Host "构建发布时间戳:     [$gitDate]" -ForegroundColor Gray
 Write-Host "本次更新提交说明:   [$gitMsg]" -ForegroundColor Gray
 Write-Host ""
 
-# 生成 version.json 供网页端刷机与硬件控制台在线检测（已加入 .gitignore，不污染 master）
-$versionJsonObj = [ordered]@{
-    version = $gitHash
-    commit = $gitHash
-    commit_date = $gitDate
-    commit_message = $gitMsg
-    flash_url = "https://cuicui-v5.github.io/RemoteMapper-ESP32/flash.html"
-}
-$versionJsonStr = $versionJsonObj | ConvertTo-Json -Depth 4
-
-$webFlasherDir = Join-Path $rootDir "web-flasher"
-$webFlasherFirmwareDir = Join-Path $webFlasherDir "firmware"
-if (-not (Test-Path -LiteralPath $webFlasherFirmwareDir)) {
-    New-Item -ItemType Directory -Path $webFlasherFirmwareDir -Force | Out-Null
-}
-Set-Content -Path (Join-Path $webFlasherDir "version.json") -Value $versionJsonStr -Encoding UTF8
-Set-Content -Path (Join-Path $webFlasherFirmwareDir "version.json") -Value $versionJsonStr -Encoding UTF8
-
 # 2. 检查 GitHub CLI (gh)
 $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
 if (-not $ghCmd) {
@@ -118,6 +100,29 @@ if (-not $SkipBuild) {
 Write-Host "目标 Release 标签: [$TagName]" -ForegroundColor Magenta
 Write-Host "----------------------------------------------------------------------" -ForegroundColor DarkGray
 Write-Host "[1/3] 正在同步有线配置页面并本地极速打包免环境刷机包..." -ForegroundColor Cyan
+
+# 以实际编译产物的 build_version.txt 为准生成 version.json，避免 -SkipBuild 时网页版本与固件不一致
+$firmwareVer = $gitHash
+$buildVerFile = Join-Path $flasherDir "bin\build_version.txt"
+if (Test-Path -LiteralPath $buildVerFile) {
+    $bv = (Get-Content -LiteralPath $buildVerFile -Raw).Trim()
+    if ($bv) { $firmwareVer = $bv }
+}
+$versionJsonObj = [ordered]@{
+    version = $firmwareVer
+    commit = $firmwareVer
+    commit_date = $gitDate
+    commit_message = $gitMsg
+    flash_url = "https://cuicui-v5.github.io/RemoteMapper-ESP32/flash.html"
+}
+$versionJsonStr = $versionJsonObj | ConvertTo-Json -Depth 4
+$webFlasherDir = Join-Path $rootDir "web-flasher"
+$webFlasherFirmwareDir = Join-Path $webFlasherDir "firmware"
+if (-not (Test-Path -LiteralPath $webFlasherFirmwareDir)) {
+    New-Item -ItemType Directory -Path $webFlasherFirmwareDir -Force | Out-Null
+}
+Set-Content -Path (Join-Path $webFlasherDir "version.json") -Value $versionJsonStr -Encoding UTF8
+Set-Content -Path (Join-Path $webFlasherFirmwareDir "version.json") -Value $versionJsonStr -Encoding UTF8
 
 # 同步 web-flasher/config.html 并复制到离线包目录供 USB有线配置.bat 使用
 $pyExe = "python"

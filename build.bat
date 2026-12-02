@@ -144,6 +144,12 @@ copy /y "%CUR_BUILD%\partitions.bin" "%CUR_PART%" >nul
 exit /b 0
 
 :BUILD_SUMMARY
+where git >nul 2>nul
+if %ERRORLEVEL% EQU 0 (
+    for /f "tokens=*" %%g in ('git rev-parse --short HEAD 2^>nul') do (
+        > "%~dp0RemoteMapper-Flasher\bin\build_version.txt" echo %%g
+    )
+)
 echo.
 echo ======================================================================
 echo  [SUCCESS] All targets built and copied to RemoteMapper-Flasher\bin!
