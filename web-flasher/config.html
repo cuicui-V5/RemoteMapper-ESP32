@@ -236,7 +236,7 @@
         .btn-outline:hover { background: var(--bg-hover); }
         .btn-danger { background: var(--accent-red); }
 
-        .log-terminal { background: #000; border: 1px solid #1f2937; border-radius: 8px; padding: 12px; font-family: "SFMono-Regular", Consolas, Menlo, monospace; font-size: 12px; height: 380px; overflow-y: auto; color: #34d399; line-height: 1.6; }
+        .log-terminal { background: #000; border: 1px solid #1f2937; border-radius: 8px; padding: 12px; font-family: "SFMono-Regular", Consolas, Menlo, monospace; font-size: 12px; height: 520px; overflow-y: auto; color: #34d399; line-height: 1.6; white-space: pre-wrap; word-break: break-all; user-select: text; }
 
         /* Layer Navigation & Configuration */
         .layer-nav-container { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 16px; }
@@ -669,11 +669,13 @@
         <!-- TAB 3: Runtime Logs -->
         <div id="tab-logs" class="tab-content">
             <div class="card">
-                <div class="card-header">
-                    <span>实时运行日志</span>
-                    <div style="display: flex; gap: 8px;">
-                        <button class="btn btn-outline" style="font-size: 12px;" onclick="refreshLogs()">刷新</button>
-                        <button class="btn btn-outline" style="font-size: 12px;" onclick="clearLogs()">清空</button>
+                <div class="card-header" style="flex-wrap: wrap; gap: 8px;">
+                    <span>实时运行日志 <span id="log-count" style="font-size: 12px; color: var(--text-muted); font-weight: normal;">(0 条)</span></span>
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                        <button class="btn btn-outline" style="font-size: 12px;" onclick="copyLogs()">📋 一键复制日志</button>
+                        <button class="btn btn-outline" id="btn-log-pause" style="font-size: 12px;" onclick="toggleLogPause()">⏸️ 暂停刷新</button>
+                        <button class="btn btn-outline" style="font-size: 12px;" onclick="refreshLogs(true)">🔄 刷新</button>
+                        <button class="btn btn-outline" style="font-size: 12px;" onclick="clearLogs()">🗑️ 清空</button>
                     </div>
                 </div>
                 <div class="log-terminal" id="log-terminal">正在加载运行日志...</div>
@@ -1471,7 +1473,7 @@
             if (!connected || !writer) {
                 return Promise.reject(new Error('USB device not connected'));
             }
-            const timeoutMs = (path.includes('/scan') || path.includes('/ble/connect') || path.includes('/ha')) ? 15000 : 4500;
+            const timeoutMs = (path.includes('/scan') || path.includes('/ble/connect') || path.includes('/ha') || path.includes('/logs')) ? 15000 : 4500;
             const run = () => new Promise(async (resolve, reject) => {
                 if (!connected || !writer) {
                     reject(new Error('USB device not connected'));
@@ -3525,19 +3527,90 @@
             document.getElementById('wifi-pass').focus();
         }
 
-        async function refreshLogs() {
+        let s_logsPaused = false;
+        let s_lastLogsText = '';
+
+        async function copyTextToClipboard(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                try {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                } catch (_) {}
+            }
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.top = '-9999px';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            ta.setSelectionRange(0, text.length);
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+            document.body.removeChild(ta);
+            return ok;
+        }
+
+        function toggleLogPause() {
+            s_logsPaused = !s_logsPaused;
+            const btn = document.getElementById('btn-log-pause');
+            if (btn) {
+                btn.innerText = s_logsPaused ? '▶️ 继续刷新' : '⏸️ 暂停刷新';
+                btn.style.borderColor = s_logsPaused ? '#f59e0b' : '';
+                btn.style.color = s_logsPaused ? '#fbbf24' : '';
+            }
+            showToast(s_logsPaused ? '已暂停自动刷新，可放心划选或复制日志' : '已恢复日志自动刷新');
+            if (!s_logsPaused) refreshLogs(true);
+        }
+
+        async function copyLogs() {
+            const terminal = document.getElementById('log-terminal');
+            const text = s_lastLogsText || (terminal ? terminal.innerText : '');
+            if (!text || text === '正在加载运行日志...') {
+                showToast('暂无日志可复制');
+                return;
+            }
+            const ok = await copyTextToClipboard(text);
+            if (ok) {
+                const lines = text.split('\n').length;
+                showToast(`已复制 ${lines} 行日志到剪贴板`);
+            } else {
+                showToast('复制失败，可先点「暂停刷新」后手动全选复制');
+            }
+        }
+
+        async function refreshLogs(force = false) {
+            if (s_logsPaused && !force) return;
             try {
+                const terminal = document.getElementById('log-terminal');
+                if (!force && terminal) {
+                    const sel = window.getSelection();
+                    if (sel && !sel.isCollapsed && sel.anchorNode && terminal.contains(sel.anchorNode)) {
+                        return; // Preserve user's active text selection
+                    }
+                }
                 const res = await fetch('/api/logs');
                 const d = await res.json();
-                const terminal = document.getElementById('log-terminal');
-                terminal.innerText = d.logs.join('\n');
-                terminal.scrollTop = terminal.scrollHeight;
+                const logs = Array.isArray(d.logs) ? d.logs : [];
+                const nextText = logs.join('\n');
+                const countEl = document.getElementById('log-count');
+                if (countEl) countEl.innerText = `(${logs.length} 条)`;
+                if (terminal && nextText !== s_lastLogsText) {
+                    const wasNearBottom = (terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight) < 40;
+                    s_lastLogsText = nextText;
+                    terminal.innerText = nextText;
+                    if (wasNearBottom || force) {
+                        terminal.scrollTop = terminal.scrollHeight;
+                    }
+                }
             } catch(e){}
         }
 
         async function clearLogs() {
             await fetch('/api/logs/clear', { method: 'POST' });
-            refreshLogs();
+            s_lastLogsText = '';
+            refreshLogs(true);
         }
 
         async function saveWifi() {
@@ -3926,14 +3999,11 @@
             }
         }
 
-        function copyNvsReadOnly() {
+        async function copyNvsReadOnly() {
             const viewer = document.getElementById('nvs-readonly-viewer');
             if (!viewer) return;
-            navigator.clipboard.writeText(viewer.textContent).then(() => {
-                showToast('已复制 NVS 只读数据到剪贴板');
-            }).catch(() => {
-                showToast('复制失败，请手动选取文本');
-            });
+            const ok = await copyTextToClipboard(viewer.textContent);
+            showToast(ok ? '已复制 NVS 只读数据到剪贴板' : '复制失败，请手动选取文本');
         }
 
         function onLedBrightnessInput(val) {

@@ -198,7 +198,7 @@ USB_SHIM_SCRIPT = r"""
             if (!connected || !writer) {
                 return Promise.reject(new Error('USB device not connected'));
             }
-            const timeoutMs = (path.includes('/scan') || path.includes('/ble/connect') || path.includes('/ha')) ? 15000 : 4500;
+            const timeoutMs = (path.includes('/scan') || path.includes('/ble/connect') || path.includes('/ha') || path.includes('/logs')) ? 15000 : 4500;
             const run = () => new Promise(async (resolve, reject) => {
                 if (!connected || !writer) {
                     reject(new Error('USB device not connected'));
