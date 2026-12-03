@@ -132,24 +132,17 @@ void usb_composite_task(void) {
                     tud_mounted() ? 1 : 0, s_usb_suspended_seen ? 1 : 0);
         }
 
-        // Wait 2.5s after SOF resumes (allows BIOS POST / Windows USB handshake to settle).
-        // If host didn't mount us cleanly or Windows woke from >=2s USB suspend without fresh SET_CONFIGURATION,
-        // perform a clean TinyUSB soft disconnect/connect so usbaudio.sys re-enumerates cleanly.
+        // Wait 2.5s after SOF resumes (allows BIOS POST -> OS USB handoff to settle).
+        // On ESP32-S3 DWC2, UAC Isochronous IN cannot reliably survive host reboot/sleep without
+        // a full PERIPH_USB_MODULE reset; cleanly detach PHY pull-up and restart the chip.
         if (now - s_hw_sleep_start_ms >= 2000 && !s_wake_reconnect_done && (now - s_hw_wake_ms >= 2500)) {
-            if (!tud_mounted() || tud_suspended() || s_usb_suspended_seen) {
-                app_log("USB_HW", "Soft USB reconnect after wake (mounted=%d, susp_seen=%d)",
-                        tud_mounted() ? 1 : 0, s_usb_suspended_seen ? 1 : 0);
-                s_usb_suspended_seen = false;
-                tud_disconnect();
-                vTaskDelay(pdMS_TO_TICKS(150));
-                tud_connect();
-            }
+            app_log("USB_HW", "PC Wake/Boot settled after >=2s sleep -> clean USB detach & esp_restart()");
             s_wake_reconnect_done = true;
             s_hw_sleep_detected = false;
             s_hw_wake_ms = 0;
-        } else if (tud_mounted() && !s_usb_suspended_seen && (now - s_hw_wake_ms >= 1000)) {
-            s_hw_sleep_detected = false;
-            s_hw_wake_ms = 0;
+            tud_disconnect();
+            vTaskDelay(pdMS_TO_TICKS(200));
+            esp_restart();
         } else if (now - s_hw_sleep_start_ms < 2000) {
             s_hw_sleep_detected = false;
             s_hw_wake_ms = 0;
