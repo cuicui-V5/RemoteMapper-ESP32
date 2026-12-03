@@ -111,8 +111,10 @@ ApiResponse api_dispatch(const String& method, const String& uri, const String& 
         String ssid = doc["ssid"] | "";
         String pass = doc["pass"] | "";
         if (ssid.length() == 0) return make_json(400, "{\"error\":\"empty_ssid\"}");
-        wifi_manager_save_sta_config(ssid, pass);
-        return make_json(200, "{\"status\":\"ok\"}");
+        if (!wifi_manager_save_sta_config(ssid, pass)) {
+            return make_json(500, "{\"error\":\"save_failed\"}");
+        }
+        return make_json(200, "{\"status\":\"ok\",\"hostname\":\"remotemapper.local\"}");
     }
 
     if (path == "/api/wifi/ap" && is_post) {

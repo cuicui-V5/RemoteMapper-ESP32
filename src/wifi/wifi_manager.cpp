@@ -23,6 +23,9 @@ static uint32_t         s_last_sta_check = 0;
 static bool             s_wifi_enabled = true;
 static bool             s_ap_running = false;
 static bool             s_mdns_started = false;
+static volatile bool    s_mdns_restart_pending = false;
+static volatile uint32_t s_mdns_restart_at_ms = 0;
+static bool             s_wifi_events_registered = false;
 static uint32_t         s_sta_disconnected_since = 0;
 
 // Wi-Fi Power Management state
@@ -36,12 +39,19 @@ static bool wifi_is_valid_timeout(uint32_t minutes) {
            minutes == 10 || minutes == 30;
 }
 
+static void wifi_schedule_mdns_restart(uint32_t delay_ms) {
+    s_mdns_restart_at_ms = millis() + delay_ms;
+    s_mdns_restart_pending = true;
+}
+
 static void wifi_restart_mdns(void) {
+    if (!s_wifi_enabled) return;
     if (s_mdns_started) {
         MDNS.end();
         s_mdns_started = false;
     }
     if (MDNS.begin(MDNS_HOSTNAME)) {
+        MDNS.setInstanceName("RemoteMapper Web UI");
         MDNS.addService("http", "tcp", 80);
         s_mdns_started = true;
         app_log("WIFI", "mDNS responder active: http://%s.local (IP: %s)",
@@ -49,6 +59,14 @@ static void wifi_restart_mdns(void) {
                 (WiFi.status() == WL_CONNECTED)
                     ? WiFi.localIP().toString().c_str()
                     : WiFi.softAPIP().toString().c_str());
+    } else {
+        app_log("WIFI", "Warning: MDNS.begin(%s) failed", MDNS_HOSTNAME);
+    }
+}
+
+static void on_wifi_event(WiFiEvent_t event) {
+    if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP || event == ARDUINO_EVENT_WIFI_AP_STOP) {
+        wifi_schedule_mdns_restart(600);
     }
 }
 
@@ -76,16 +94,25 @@ static void wifi_stop_ap(void) {
     s_dns_server.stop();
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_STA);
+    WiFi.setHostname(MDNS_HOSTNAME);
     s_ap_running = false;
     app_log("WIFI", "STA connected! SoftAP '%s' closed to optimize power.", AP_SSID);
     app_log("WIFI", "Access Web UI via: http://%s or http://%s.local", WiFi.localIP().toString().c_str(), MDNS_HOSTNAME);
-    wifi_restart_mdns();
+    wifi_schedule_mdns_restart(600);
 }
 
 static void wifi_apply_config(void) {
     String sta_ssid = s_prefs.getString("ssid", "");
     String sta_pass = s_prefs.getString("pass", "");
     String ap_pass  = s_prefs.getString("ap_pass", "");
+
+    if (!s_wifi_events_registered) {
+        WiFi.onEvent(on_wifi_event);
+        s_wifi_events_registered = true;
+    }
+
+    // Advertise "remotemapper" as DHCP client hostname (fixes router DNS resolution on OpenWrt/dnsmasq)
+    WiFi.setHostname(MDNS_HOSTNAME);
 
     // Set Wi-Fi Mode (AP + STA)
     WiFi.mode(WIFI_AP_STA);
@@ -97,6 +124,7 @@ static void wifi_apply_config(void) {
     if (sta_ssid.length() > 0) {
         s_sta_configured = true;
         app_log("WIFI", "Connecting to Home Wi-Fi: %s...", sta_ssid.c_str());
+        WiFi.setHostname(MDNS_HOSTNAME);
         WiFi.begin(sta_ssid.c_str(), sta_pass.c_str());
     } else {
         app_log("WIFI", "No Home Wi-Fi configured, running in AP Setup mode");
@@ -104,6 +132,7 @@ static void wifi_apply_config(void) {
 
     // 3. Start mDNS (once per boot)
     if (!s_mdns_started && MDNS.begin(MDNS_HOSTNAME)) {
+        MDNS.setInstanceName("RemoteMapper Web UI");
         MDNS.addService("http", "tcp", 80);
         app_log("WIFI", "mDNS responder started: http://%s.local", MDNS_HOSTNAME);
         s_mdns_started = true;
@@ -251,6 +280,10 @@ void wifi_manager_task(void) {
     }
 
     uint32_t now = millis();
+    if (s_mdns_restart_pending && (int32_t)(now - s_mdns_restart_at_ms) >= 0) {
+        s_mdns_restart_pending = false;
+        wifi_restart_mdns();
+    }
     if (s_sta_configured && (now - s_last_sta_check > 1000)) {
         s_last_sta_check = now;
         if (WiFi.status() == WL_CONNECTED && WiFi.localIP()[0] != 0) {
@@ -336,6 +369,7 @@ bool wifi_manager_save_sta_config(const String& ssid, const String& password) {
     app_log("WIFI", "Saved new Wi-Fi credentials for: %s, connecting...", ssid.c_str());
     WiFi.disconnect();
     WiFi.mode(s_ap_running ? WIFI_AP_STA : WIFI_STA);
+    WiFi.setHostname(MDNS_HOSTNAME);
     WiFi.begin(ssid.c_str(), password.c_str());
     return true;
 }

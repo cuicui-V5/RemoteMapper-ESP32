@@ -32,9 +32,10 @@ static volatile uint32_t s_xfer_cb_count = 0;
 
 static void uac_soft_reopen_endpoint(uint8_t rhport) {
     uint8_t ep_addr = (uint8_t)(s_uac_ep_in | 0x80);
+    usbd_edpt_clear_stall(rhport, ep_addr);
     usbd_edpt_close(rhport, ep_addr);
 
-    tusb_desc_endpoint_t ep;
+    tusb_desc_endpoint_t ep = {0};
     ep.bLength          = sizeof(tusb_desc_endpoint_t);
     ep.bDescriptorType  = TUSB_DESC_ENDPOINT;
     ep.bEndpointAddress = ep_addr;
@@ -42,10 +43,14 @@ static void uac_soft_reopen_endpoint(uint8_t rhport) {
     ep.bmAttributes.sync = 1;
     ep.wMaxPacketSize   = 64;
     ep.bInterval        = 2;
-    usbd_edpt_open(rhport, &ep);
+    if (!usbd_edpt_open(rhport, &ep)) {
+        app_log("UAC", "Warning: usbd_edpt_open(0x%02X) failed", ep_addr);
+    }
 
     memset(s_tx_buf, 0, 64);
-    usbd_edpt_xfer(rhport, ep_addr, (uint8_t*)s_tx_buf, 64);
+    if (!usbd_edpt_xfer(rhport, ep_addr, (uint8_t*)s_tx_buf, 64)) {
+        app_log("UAC", "Warning: initial usbd_edpt_xfer(0x%02X) failed (busy=%d)", ep_addr, usbd_edpt_busy(rhport, ep_addr) ? 1 : 0);
+    }
 }
 
 static void uac_watchdog_task(void* arg) {
@@ -148,6 +153,20 @@ static uint16_t uac_driver_open(uint8_t rhport, tusb_desc_interface_t const *des
 
 static bool uac_driver_control_xfer_cb(uint8_t rhport, uint8_t stage,
                                          tusb_control_request_t const *req) {
+    if (stage == CONTROL_STAGE_ACK) {
+        if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS && req->bRequest == 0x01) {
+            uint8_t target_itf = (uint8_t)req->wIndex;
+            if (target_itf == s_uac_itf_ac || target_itf == s_uac_itf_as || target_itf == 0x02) {
+                uint8_t cs = (uint8_t)(req->wValue >> 8);
+                if (cs == 0x01) {
+                    app_log("UAC", "Host SET_CUR Mute = %u", s_mic_mute);
+                } else if (cs == 0x02) {
+                    app_log("UAC", "Host SET_CUR Volume = %d", (int)s_mic_volume);
+                }
+            }
+        }
+        return true;
+    }
     if (stage != CONTROL_STAGE_SETUP) return true;
 
     // 1. Standard USB Requests
@@ -160,6 +179,8 @@ static bool uac_driver_control_xfer_cb(uint8_t rhport, uint8_t stage,
             uint8_t alt = (uint8_t)req->wValue;
             s_uac_alt       = alt;
             s_uac_streaming = (alt == 1);
+            app_log("UAC", "SET_INTERFACE itf=%u alt=%u (streaming=%d, mute=%u)",
+                    itf, alt, s_uac_streaming ? 1 : 0, s_mic_mute);
             
             if (alt == 1) {
                 uac_soft_reopen_endpoint(rhport);
@@ -210,13 +231,20 @@ static bool uac_driver_xfer_cb(uint8_t rhport, uint8_t ep_addr,
             if (!s_mic_mute) {
                 audio_pipeline_read_for_usb(&g_audio_pipeline, s_tx_buf, 32);
             }
-            usbd_edpt_xfer(rhport, ep_addr, (uint8_t*)s_tx_buf, 64);
+            if (!usbd_edpt_xfer(rhport, ep_addr, (uint8_t*)s_tx_buf, 64)) {
+                static uint32_t s_last_fail_log_ms = 0;
+                uint32_t now = millis();
+                if (now - s_last_fail_log_ms > 2000) {
+                    s_last_fail_log_ms = now;
+                    app_log("UAC", "Warning: usbd_edpt_xfer(0x%02X) rejected in xfer_cb (busy=%d)", ep_addr, usbd_edpt_busy(rhport, ep_addr) ? 1 : 0);
+                }
+            }
             
             static uint32_t loop_counter = 0;
             loop_counter++;
             s_xfer_cb_count++;
             if (loop_counter % 1000 == 0) {
-                app_log("UAC", "USB TX alive: streaming true, ringbuf avail: %d", audio_ring_buffer_available_read(&g_audio_pipeline.ring_buf));
+                app_log("UAC", "USB TX alive: streaming true, ringbuf avail: %d, mute: %u", audio_ring_buffer_available_read(&g_audio_pipeline.ring_buf), s_mic_mute);
             }
         }
         return true;
@@ -273,6 +301,10 @@ void uac_microphone_task(void) {
 
 bool uac_microphone_is_streaming(void) {
     return s_uac_streaming;
+}
+
+uint8_t uac_microphone_get_ep_in(void) {
+    return s_uac_ep_in;
 }
 
 } // extern "C"

@@ -29,10 +29,20 @@ static bool                  s_hw_sleep_detected    = false;
 static uint32_t              s_hw_sleep_start_ms    = 0;
 static uint32_t              s_hw_wake_ms           = 0;
 static bool                  s_wake_reconnect_done  = false;
+static bool                  s_usb_suspended_seen   = false;
 static uint16_t              s_last_soffn           = 0;
 static uint32_t              s_last_soffn_change_ms = 0;
 static uint32_t              s_boot_grace_until_ms  = 0;
 static uint32_t              s_voice_press_ms       = 0;
+
+static void clear_non_uac_in_stalls(void) {
+    uint8_t uac_ep = uac_microphone_get_ep_in();
+    for (uint8_t ep = 1; ep <= 4; ep++) {
+        if (ep != uac_ep) {
+            usbd_edpt_clear_stall(0, (uint8_t)(ep | 0x80));
+        }
+    }
+}
 
 extern "C" {
 
@@ -49,19 +59,16 @@ void usb_composite_init(void) {
 
     USB.onEvent([](void* arg, esp_event_base_t base, int32_t id, void* data) {
         if (id == ARDUINO_USB_SUSPEND_EVENT) {
+            s_usb_suspended_seen = true;
             app_log("USB", "USB Suspend Event (PC Sleep/Standby)");
         } else if (id == ARDUINO_USB_RESUME_EVENT) {
             app_log("USB", "USB Resume Event (PC Woke up)");
-            for (uint8_t ep = 1; ep <= 4; ep++) {
-                usbd_edpt_clear_stall(0, (uint8_t)(ep | 0x80));
-            }
+            clear_non_uac_in_stalls();
             s_keyboard.releaseAll();
             s_consumer.release();
         } else if (id == ARDUINO_USB_STARTED_EVENT) {
+            s_usb_suspended_seen = false;
             app_log("USB", "USB Started / Mounted");
-            for (uint8_t ep = 1; ep <= 4; ep++) {
-                usbd_edpt_clear_stall(0, (uint8_t)(ep | 0x80));
-            }
         } else if (id == ARDUINO_USB_STOPPED_EVENT) {
             app_log("USB", "USB Stopped / Bus Reset");
         }
@@ -117,21 +124,22 @@ void usb_composite_task(void) {
     else if (s_hw_sleep_detected && !is_hw_suspended && sof_active) {
         if (s_hw_wake_ms == 0) {
             s_hw_wake_ms = now;
-            // Clear any stale endpoint stalls or stuck keys immediately without resetting the chip
-            for (uint8_t ep = 1; ep <= 4; ep++) {
-                usbd_edpt_clear_stall(0, (uint8_t)(ep | 0x80));
-            }
+            // Clear any stale non-UAC endpoint stalls or stuck keys without corrupting ISO EP state
+            clear_non_uac_in_stalls();
             s_keyboard.releaseAll();
             s_consumer.release();
-            app_log("USB_HW", "PC Wake/Boot Detected (SOF resumed, mounted=%d)", tud_mounted() ? 1 : 0);
+            app_log("USB_HW", "PC Wake/Boot Detected (SOF resumed, mounted=%d, susp_seen=%d)",
+                    tud_mounted() ? 1 : 0, s_usb_suspended_seen ? 1 : 0);
         }
 
         // Wait 2.5s after SOF resumes (allows BIOS POST / Windows USB handshake to settle).
-        // If host still hasn't mounted us, perform a clean TinyUSB soft disconnect/connect
-        // using the internal PHY pull-up (no GPIO mux hijack, no esp_restart).
+        // If host didn't mount us cleanly or Windows woke from >=2s USB suspend without fresh SET_CONFIGURATION,
+        // perform a clean TinyUSB soft disconnect/connect so usbaudio.sys re-enumerates cleanly.
         if (now - s_hw_sleep_start_ms >= 2000 && !s_wake_reconnect_done && (now - s_hw_wake_ms >= 2500)) {
-            if (!tud_mounted()) {
-                app_log("USB_HW", "Host did not mount after wake/boot -> soft USB reconnect (tud_disconnect/connect)");
+            if (!tud_mounted() || tud_suspended() || s_usb_suspended_seen) {
+                app_log("USB_HW", "Soft USB reconnect after wake (mounted=%d, susp_seen=%d)",
+                        tud_mounted() ? 1 : 0, s_usb_suspended_seen ? 1 : 0);
+                s_usb_suspended_seen = false;
                 tud_disconnect();
                 vTaskDelay(pdMS_TO_TICKS(150));
                 tud_connect();
@@ -139,7 +147,7 @@ void usb_composite_task(void) {
             s_wake_reconnect_done = true;
             s_hw_sleep_detected = false;
             s_hw_wake_ms = 0;
-        } else if (tud_mounted() && (now - s_hw_wake_ms >= 1000)) {
+        } else if (tud_mounted() && !s_usb_suspended_seen && (now - s_hw_wake_ms >= 1000)) {
             s_hw_sleep_detected = false;
             s_hw_wake_ms = 0;
         } else if (now - s_hw_sleep_start_ms < 2000) {
@@ -285,6 +293,11 @@ void usb_hid_dispatch_action(const key_action_t *action) {
         case ACTION_VOICE_RELEASE:
             // Release Voice Hotkey and stop audio session
             usb_hid_keyboard_release();
+            app_log("AUDIO", "Session ended: frames=%lu, samples=%lu, underruns=%lu, uac_stream=%d",
+                    (unsigned long)g_audio_pipeline.total_frames_decoded,
+                    (unsigned long)g_audio_pipeline.total_samples_pushed,
+                    (unsigned long)g_audio_pipeline.underrun_count,
+                    uac_microphone_is_streaming() ? 1 : 0);
             audio_pipeline_stop_session(&g_audio_pipeline);
             break;
         case ACTION_VOICE_TOGGLE:
@@ -305,6 +318,11 @@ void usb_hid_dispatch_action(const key_action_t *action) {
             if (action->modifier != 0 || action->key_code != 0) {
                 usb_hid_keyboard_tap(action->modifier, action->key_code);
             }
+            app_log("AUDIO", "Session ended: frames=%lu, samples=%lu, underruns=%lu, uac_stream=%d",
+                    (unsigned long)g_audio_pipeline.total_frames_decoded,
+                    (unsigned long)g_audio_pipeline.total_samples_pushed,
+                    (unsigned long)g_audio_pipeline.underrun_count,
+                    uac_microphone_is_streaming() ? 1 : 0);
             audio_pipeline_stop_session(&g_audio_pipeline);
             break;
         }

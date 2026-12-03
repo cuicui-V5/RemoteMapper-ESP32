@@ -870,6 +870,7 @@
                         <input type="password" id="wifi-pass" placeholder="输入 Wi-Fi 密码" style="width:100%; background:#0b0f17; border:1px solid var(--border-color); border-radius:8px; padding:10px 14px; color:#fff; font-size:14px; outline:none;">
                     </div>
                     <button class="btn" style="width: 100%; margin-top:16px;" onclick="saveWifi()">保存并连接 Wi-Fi</button>
+                    <div id="wifi-save-status" style="display:none; margin-top:12px; padding:12px; border-radius:8px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.25); font-size:13px; line-height:1.6;"></div>
                 </div>
 
                 <div style="display: flex; flex-direction: column; gap: 20px;">
@@ -3543,14 +3544,51 @@
             const ssid = document.getElementById('wifi-ssid').value.trim();
             const pass = document.getElementById('wifi-pass').value;
             if (!ssid) return alert('请输入 Wi-Fi 名称');
+            const box = document.getElementById('wifi-save-status');
+            if (box) {
+                box.style.display = 'block';
+                box.style.background = 'rgba(59,130,246,0.08)';
+                box.style.borderColor = 'rgba(59,130,246,0.3)';
+                box.innerHTML = '⏳ Wi-Fi 配置已保存，正在尝试连接路由器，请稍候...';
+            }
             try {
                 const res = await fetch('/api/wifi/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ssid, pass }) });
                 if (res.ok) {
-                    alert('Wi-Fi 配置已保存，ESP32 正在尝试连接！\n\n【重要提示】\n连接成功后设备将立刻自动关闭 RemoteMapper-AP 热点以优化功耗与发热。\n请将手机/电脑切换至同一家庭网络，使用路由器分配的局域网 IP 或统一域名：\nhttp://remotemapper.local\n访问后台。');
+                    let connectedIp = '';
+                    for (let i = 0; i < 12; i++) {
+                        await new Promise(r => setTimeout(r, 1200));
+                        try {
+                            const stRes = await fetch('/api/status');
+                            if (stRes.ok) {
+                                const st = await stRes.json();
+                                if (st.sta_connected && st.sta_ip && st.sta_ip.indexOf('.') >= 0) {
+                                    connectedIp = st.sta_ip;
+                                    break;
+                                }
+                            }
+                        } catch (_) {
+                            break; // SoftAP closed during phone/PC Wi-Fi switch
+                        }
+                    }
+                    if (connectedIp && box) {
+                        box.style.background = 'rgba(16,185,129,0.08)';
+                        box.style.borderColor = 'rgba(16,185,129,0.3)';
+                        box.innerHTML = '✅ 已连上家庭 Wi-Fi！热点已自动关闭。<br>' +
+                            '局域网直连 IP（推荐）：<a href="http://' + connectedIp + '" target="_blank" style="color:#34d399;font-weight:600;">http://' + connectedIp + '</a><br>' +
+                            'mDNS 域名：<a href="http://remotemapper.local" target="_blank" style="color:#60a5fa;">http://remotemapper.local</a>（部分路由器若限制组播，请用上方 IP）';
+                        fetchStatus();
+                    } else {
+                        if (box) {
+                            box.innerHTML = 'ℹ️ 配置已下发。连网后设备会自动关闭热点，请切换回家庭 Wi-Fi 并访问 <a href="http://remotemapper.local" target="_blank" style="color:#60a5fa;">http://remotemapper.local</a> 或路由器分配的 IP（可在路由器客户端列表查找 <b>remotemapper</b>）。';
+                        }
+                        alert('Wi-Fi 配置已保存，ESP32 正在尝试连接！\n\n【重要提示】\n连接成功后设备将立刻自动关闭 RemoteMapper-AP 热点。\n请将手机/电脑切换至同一家庭网络，使用路由器分配的局域网 IP（客户端名：remotemapper）或域名：\nhttp://remotemapper.local\n访问后台。');
+                    }
                 } else {
+                    if (box) box.style.display = 'none';
                     alert('保存失败，请检查设备状态');
                 }
             } catch(e) {
+                if (box) box.style.display = 'none';
                 alert('保存并提交出错: ' + e.message);
             }
         }
