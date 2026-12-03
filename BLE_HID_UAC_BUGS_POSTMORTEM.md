@@ -70,3 +70,48 @@
 2. **事件驱动单线程闭环**：我们彻底删除了占用极高 CPU 且极其危险的 `uac_mic_task` 轮询线程。现在的音频发送完全交给 `tud_task` 触发的 `uac_driver_xfer_cb` 中断回调去串行执行。
 3. **保留软件级看门狗作为安全网**：由于早期的踩坑，我们发现即使发生网络波动导致 Windows 漏掉一次等时传输，旧版 TinyUSB 的 `busy` 标志位也可能无法自行恢复。因此我们保留了一个超轻量级的看门狗：一旦监测到 50ms 无中断，就会使用“神级后门” `usbd_edpt_clear_stall(0, ep_addr)` 无条件抹除残留的 `busy` 标志位并重启传输，为整个 USB 复合设备提供了坚不可摧的稳定性。
 
+---
+
+## Bug 4: 插着开发板重启电脑后，麦克风彻底无波形（DWC2 FIFO 泄漏、STALL 死等与重启冷复位）
+
+**Date**: 2026-12-03  
+**Related Commits**: `1755d40` (引入) → `bd4f715` → `f963bd6` → `9169aa6` → `c60a589` (最终修复)
+
+### 现象描述
+* 在电脑开机状态下热插拔开发板：HID 按键映射、BLE ATVV 语音和 USB UAC 1.0 麦克风录音均完全正常。
+* 但只要**插着开发板重启电脑**（主板 USB 5V 供电不断，ESP32-S3 未断电），重启进入 Windows 后：
+  * 遥控器语音按键映射与 `ATVV MIC_OPEN/MIC_CLOSE` 日志正常，但录音波形是一条直线（完全无声）。
+  * 后台日志在系统开启录音（`SET_INTERFACE alt=1`）后不再输出 `[UAC] USB TX alive`，而是每 3 秒反复触发 Watchdog。
+
+### 前因后果与根本原因（三层叠加）
+
+1. **起因（`1755d40` 移除整芯复位并推迟 USB 初始化）**
+   * `46b0016` 及早期版本在检测到主机断流/休眠 `>= 2s` 恢复后，会直接执行 `esp_restart()`（触发 `PERIPH_USB_MODULE` 整芯冷复位），因此电脑重启后 USB 硬件状态与热插拔完全一致。
+   * 为解决部分主机在 **BIOS POST → 操作系统交接期** USB 二次断开、`500ms` 等待太短导致误重启的问题，`1755d40` 删掉了 `esp_restart()`，改为仅在 `!tud_mounted()` 时调用 `tud_disconnect()/tud_connect()` 软重连；同时误以为 TinyUSB 枚举依赖 `loop()`，将 `usb_composite_init()` 推迟到 `setup()` 末尾并删除了 `delay(200)`。
+   * 当电脑重启且主板持续供电时，Windows 很快完成了 `SET_CONFIGURATION`（`tud_mounted()` 立刻为 `true`），于是 `!tud_mounted()` 条件不成立，**既未软重连也未复位 `USB0` 外设**。
+
+2. **底层坑 1：`usbd_edpt_close()` 在 ESP32-S3 上是空操作，重复 `usbd_edpt_open()` 必然泄漏 FIFO**
+   * 过去 `uac_microphone.cpp` 在每次 `SET_INTERFACE alt=1` 和 Watchdog 恢复时都会调用 `usbd_edpt_close()` + `usbd_edpt_open()`。
+   * 反汇编 ESP32-S3 预编译库 `libarduino_tinyusb.a`（`usbd.c.obj` / `dcd_esp32sx.c.obj`）证实：
+     * `dcd_edpt_close` 符号为空，`usbd_edpt_close()` 入口检查为空后直接返回——**既不关闭硬件端点，也不清除 `busy` / `stalled` 标志**。
+     * `dcd_edpt_open()` 每次调用都会累加 `_allocated_fifos`（ESP32-S3 DWC2 仅有 4 个可编程 TX FIFO，仅 `dcd_edpt_close_all` Bus Reset 时归 `1`），并把 `DIEPCTL3.TXFNUM` 改写到新分配的 FIFO 编号。
+   * 结果：重开端点时不仅将 `EP 3 IN` 错配到 `CDC EP 4` 的 FIFO，还会迅速把槽位耗尽（`bd4f715` 日志直接报错 `usbd_edpt_open(0x83) failed` 与 `initial usbd_edpt_xfer(0x83) failed (busy=1)`）。
+
+3. **底层坑 2：`usbd_edpt_stall()` 在 DWC2 上存在无超时死等，会锁死 `usbd` 任务**
+   * 在 `f963bd6` 去掉重复 `usbd_edpt_open()` 后，曾尝试用 `usbd_edpt_stall()` + `usbd_edpt_clear_stall()` 中止未完成的 ISO 传输。
+   * 反汇编 `dcd_edpt_stall()` 发现其内部对 `EPENA=1` 端点会执行无超时忙等循环（`while (!(diepint & INEPNAKEFF))` 与 `while (!(diepint & EPDISBLD))`）。在电脑重启过程中，`uac_driver_control_xfer_cb` 直接运行在 TinyUSB 最高优先级（`configMAX_PRIORITIES - 1`）的 `usbd` 任务里，导致该任务彻底卡死，拖垮 Web/USB 后台并使 Windows `usbaudio.sys` / 声音设置因控制 URB 无响应而严重卡顿。
+
+4. **底层坑 3：纯 USB Bus Reset 无法彻底洗净使用过 ISO IN 的 DWC2 硬件状态**
+   * 在 `9169aa6` 移除 `usbd_edpt_stall()` 后，卡死问题消失，但日志显示：电脑重启经历 `SuspSts=1` 与纯总线复位（`bus_reset`）后，即使 `usbd_edpt_xfer()` 返回成功，DWC2 `EP 3 IN` 硬件端仍无法发出等时数据包，Watchdog 每 3 秒重挂一次依然无解。
+
+### 最终解决方案（`bd4f715` → `f963bd6` → `9169aa6` → `c60a589`）
+
+1. **恢复早期 USB 初始化顺序（[main.cpp](file:///d:/tool/RemoteMapper-ESP32/src/main.cpp)）**：将 `usb_composite_init()` 与 `delay(200)` 放回 `wifi_manager_init()` 之前，避免 Wi-Fi/NimBLE 启动并发抢占初次枚举窗口（TinyUSB 由独立 `usb_device_task` 驱动，不依赖 `loop()`）。
+2. **杜绝 FIFO 泄漏与阻塞死等（[uac_microphone.cpp](file:///d:/tool/RemoteMapper-ESP32/src/usb/uac_microphone.cpp)）**：
+   * 仅在 `SET_CONFIGURATION` 的 `uac_driver_open()` 打开一次 `EP 3 IN`，不再在 `SET_INTERFACE` 或 Watchdog 中重复调用 `usbd_edpt_open()` / 无效的 `usbd_edpt_close()`，也绝不在控制回调中调用 `usbd_edpt_stall()`。
+   * Watchdog 通过 `usbd_defer_func()` 投递回 `usbd` 单线程上下文，仅做非阻塞的 `SEVNFRM`/`SODDFRM` 奇偶帧相位翻转与补发。
+3. **主机重启/休眠唤醒稳定冷复位（[usb_composite.cpp](file:///d:/tool/RemoteMapper-ESP32/src/usb/usb_composite.cpp)）**：
+   * 保留 `2.5s` 连续 SOF 稳定计时器（BIOS→OS 交接期间若再次掉 SOF 或挂起则自动清零重算，避免 BIOS 阶段误触发）。
+   * 确认主机断流 `>= 2000ms` 且唤醒稳定满 `2500ms` 后，先执行 `tud_disconnect()` 断连 200ms，再调用 `esp_restart()` 彻底复位 `PERIPH_USB_MODULE`，确保电脑重启后 DWC2 硬件状态与热插拔 100% 一致。
+
+
