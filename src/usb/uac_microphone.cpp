@@ -33,20 +33,6 @@ static volatile uint32_t s_xfer_cb_count = 0;
 static volatile bool     s_uac_ep_opened = false;
 static volatile bool     s_watchdog_rearm_pending = false;
 
-static void uac_abort_busy_ep(uint8_t rhport, uint8_t ep_addr) {
-    if (!tud_mounted() || tud_suspended() || ((USB0.dsts & 1) != 0)) {
-        return;
-    }
-    if (usbd_edpt_busy(rhport, ep_addr)) {
-        // NOTE: On ESP32-S3 (dcd_esp32sx.c), dcd_edpt_close is NULL so usbd_edpt_close() is a
-        // no-op and usbd_edpt_open() permanently leaks DWC2 TX FIFOs (_allocated_fifos).
-        // Stall + clear_stall cleanly aborts/disables an in-flight ISO packet, flushes its
-        // dedicated TX FIFO, and resets TinyUSB's busy flag without re-allocating FIFOs.
-        usbd_edpt_stall(rhport, ep_addr);
-        usbd_edpt_clear_stall(rhport, ep_addr);
-    }
-}
-
 static void uac_rearm_iso_endpoint(uint8_t rhport, bool flip_frame_parity) {
     uint8_t ep_addr = (uint8_t)(s_uac_ep_in | 0x80);
     if (!s_uac_ep_opened) {
@@ -65,18 +51,20 @@ static void uac_rearm_iso_endpoint(uint8_t rhport, bool flip_frame_parity) {
         }
     }
 
-    uac_abort_busy_ep(rhport, ep_addr);
-
     if (flip_frame_parity && s_uac_ep_in > 0 && s_uac_ep_in < USB_IN_EP_NUM) {
-        // Flip DWC2 ISO even/odd frame parity (SEVNFRM bit 28 / SODDFRM bit 29) if a previous transfer missed phase
+        // Non-blocking parity flip (SEVNFRM bit 28 / SODDFRM bit 29) if ISO IN missed phase.
+        // Never call usbd_edpt_stall() here: dcd_edpt_stall() busy-waits on INEPNAKEFF/EPDISBLD
+        // and can deadlock the usbd task & freeze Windows audio URBs across PC reboot.
         uint32_t ctl = USB0.in_ep_reg[s_uac_ep_in].diepctl;
         uint32_t eonum = (ctl >> 16) & 1U;
         USB0.in_ep_reg[s_uac_ep_in].diepctl = ctl | (eonum ? (1U << 28) : (1U << 29));
     }
 
-    memset(s_tx_buf, 0, 64);
-    if (!usbd_edpt_xfer(rhport, ep_addr, (uint8_t*)s_tx_buf, 64)) {
-        app_log("UAC", "Warning: initial usbd_edpt_xfer(0x%02X) failed (busy=%d)", ep_addr, usbd_edpt_busy(rhport, ep_addr) ? 1 : 0);
+    if (!usbd_edpt_busy(rhport, ep_addr)) {
+        memset(s_tx_buf, 0, 64);
+        if (!usbd_edpt_xfer(rhport, ep_addr, (uint8_t*)s_tx_buf, 64)) {
+            app_log("UAC", "Warning: initial usbd_edpt_xfer(0x%02X) failed", ep_addr);
+        }
     }
 }
 
@@ -226,8 +214,6 @@ static bool uac_driver_control_xfer_cb(uint8_t rhport, uint8_t stage,
             
             if (alt == 1) {
                 uac_rearm_iso_endpoint(rhport, false);
-            } else {
-                uac_abort_busy_ep(rhport, (uint8_t)(s_uac_ep_in | 0x80));
             }
             return tud_control_status(rhport, req);
         } else if (req->bRequest == TUSB_REQ_GET_INTERFACE) {
