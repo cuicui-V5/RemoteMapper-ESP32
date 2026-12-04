@@ -1,0 +1,7 @@
+﻿{
+    "version":  "ebdd29a",
+    "commit":  "ebdd29a",
+    "commit_date":  "2026-12-04 12:58:27",
+    "commit_message":  "feat(ui,docs): improve mobile Web UI modal/layout and document 3 LAN URLs + USB fallback",
+    "flash_url":  "https://cuicui-v5.github.io/RemoteMapper-ESP32/flash.html"
+}
