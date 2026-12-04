@@ -120,8 +120,11 @@
 
 1. **重启设备**：固件烧录完成后，按一下开发板上的 **【RST】** 实体按键启动系统（板载 RGB 彩灯亮起即进入就绪状态）。
 2. **连接配置热点**：使用手机或电脑连接名为 **`RemoteMapper-AP`** 的 Wi-Fi 热点（默认无密码）。
-3. **打开 Web 后台**：浏览器访问 **`http://192.168.4.1/`**（或局域网域名 **`http://remotemapper.local/`**）。可在后台「网络设置」中将设备连入家庭 Wi-Fi。
-   > 💡 **打不开后台或电脑无无线网卡？** 可直接使用 **[🔌 USB 有线配置控制台](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)**（Chrome/Edge 打开后点击「连接 USB 设备」即可，无需按 BOOT/RST；纯离线电脑可运行离线包中的 `USB有线配置.bat`）。
+3. **打开 Web 后台**：浏览器访问 **`http://192.168.4.1/`**。可在后台「Wi-Fi 与系统配置」中将设备连入家庭 Wi-Fi，连网后可通过以下**三种局域网地址（任选其一）**访问：
+   * **`http://remotemapper/`**（路由器主机名直连，OpenWrt 等路由器通常也支持 `http://remotemapper.lan/`）
+   * **`http://remotemapper.local/`**（mDNS 局域网域名）
+   * **路由器分配的局域网 IP**（可在 Wi-Fi 保存后页面提示或路由器客户端列表查看 `remotemapper`）
+   > 💡 **以上地址均打不开或电脑无无线网卡？** 可使用 **[🔌 USB 有线配置控制台](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)** 作为兜底（Chrome/Edge 打开后点击「连接 USB 设备」即可，无需按 BOOT/RST；纯离线电脑可运行离线包中的 `USB有线配置.bat`）。
 4. **一键配对遥控器**：
    * 拿起小米遥控器 2 Pro，**同时按住「主页键」与「菜单键」持续约 3~5 秒**；
      > *(★ 注意：该款遥控器进入配对广播时表面**没有任何声光提示或指示灯反馈**，这是完全正常的物理特性，直接按住几秒即可)*

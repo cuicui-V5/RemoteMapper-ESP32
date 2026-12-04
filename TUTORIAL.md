@@ -254,19 +254,19 @@
 
 ---
 
-### 4.3 免记 IP：局域网 mDNS 域名访问
+### 4.3 连网后的三种访问方式与 USB 有线兜底
 
-固件内嵌了零配置局域网 mDNS 服务，你再也不需要每次登录路由器后台查 IP：
+将电脑或手机连接在同一个家庭路由器下，连入家庭 Wi-Fi 后可通过以下**三种地址（任选其一）**访问后台：
 
-* 只要你的电脑/手机连接在同一个家庭路由器下，在浏览器中直接输入：  
-  👉 **`http://remotemapper.local/`**
-* 即可直接秒开控制台！
+1. **路由器主机名直连**：👉 **`http://remotemapper/`**（部分路由器如 OpenWrt 也支持 `http://remotemapper.lan/`）
+2. **mDNS 局域网域名**：👉 **`http://remotemapper.local/`**
+3. **局域网分配 IP**：保存 Wi-Fi 后页面会自动显示分配到的 IP（例如 `http://192.168.1.100`），也可在路由器客户端列表查找 `remotemapper`
 
 ---
 
-### 4.4 网络受限或打不开后台？使用 USB 有线直连配置
+### 4.4 网络受限或三种地址均打不开？使用 USB 有线直连兜底
 
-如果你的台式机没有无线网卡、公司内网隔离、代理/VPN 劫持或设备关闭了 Wi-Fi，导致 `192.168.4.1` 与 `remotemapper.local` 均无法打开，可直接使用 **USB 有线直连配置**：
+如果你的台式机没有无线网卡、路由器开启了组播隔离/代理劫持（如 Fake-IP）、公司内网隔离或设备关闭了 Wi-Fi，导致 `192.168.4.1` 与上述三种局域网地址均无法打开，可直接使用 **USB 有线直连配置**作为兜底：
 
 1. **无需按 BOOT/RST**：保持开发板正常开机插在电脑原生 **`USB`** 口；
 2. **在线方式（推荐）**：使用 Chrome 或 Edge 浏览器打开 👉 **[https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html)**；
@@ -358,7 +358,7 @@ ESP32-S3 固件通过内部 DMA 音频流水线实现了免驱动的物理 **USB
 
 ### 6.1 可视化控制台界面使用
 
-在浏览器中打开 Web 后台（`http://remotemapper.local`），进入 **「按键映射」** 页面：
+在浏览器中打开 Web 后台（热点模式下为 `http://192.168.4.1/`；连入家庭 Wi-Fi 后可访问 `http://remotemapper/`、`http://remotemapper.local/` 或局域网 IP；若均无法打开可使用 [USB 有线配置控制台](https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html) 兜底），进入 **「按键映射」** 页面：
 * 界面清晰地罗列了遥控器的 **全部 13 个实体按键**；
 * 点击任意一张按键卡片，即可弹出高级动作编辑弹窗。
 

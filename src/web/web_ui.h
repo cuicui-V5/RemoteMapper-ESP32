@@ -43,7 +43,26 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; font-size: 16px; font-weight: 600; }
         .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
         .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 20px; }
-        @media (max-width: 768px) { .grid-2 { grid-template-columns: 1fr; } }
+        @media (max-width: 768px) {
+            .grid-2 { grid-template-columns: 1fr; }
+            .container { padding: 12px; }
+            header { padding: 10px 0; margin-bottom: 16px; gap: 10px; flex-wrap: wrap; }
+            .logo { font-size: 20px; }
+            .card { padding: 14px; margin-bottom: 14px; border-radius: 12px; }
+            .card-header { flex-wrap: wrap; gap: 8px; }
+            .remote-tester-container { gap: 20px; }
+            .event-box { min-width: 0; width: 100%; padding: 14px; }
+            .log-terminal { height: 360px; font-size: 11px; }
+            .layer-nav-container { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+            .modal-overlay { padding: 10px; }
+            .modal { padding: 16px; max-height: 90vh; max-height: 90dvh; }
+            #mode-selector-grid { grid-template-columns: repeat(2, 1fr) !important; }
+            .key-recorder-box { padding: 14px 12px; margin-bottom: 12px; }
+            .modal-actions { position: sticky; bottom: -16px; background: var(--bg-card); padding: 12px 0 6px 0; margin-top: 14px !important; z-index: 10; flex-wrap: wrap; gap: 8px; }
+        }
+        @media (max-width: 520px) {
+            .adv-code-grid { grid-template-columns: 1fr !important; }
+        }
 
         .stat-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 18px; }
         .stat-title { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
@@ -144,8 +163,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         .event-field span:last-child { font-weight: 600; font-family: monospace; color: #fff; }
 
         /* Ultra-Simple Interactive Remap Modal */
-        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.8); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 100; padding: 20px; }
-        .modal { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-card); max-width: 520px; width: 100%; padding: 24px; box-shadow: 0 25px 50px rgba(0,0,0,0.6); }
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.8); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 100; padding: 20px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+        .modal { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-card); max-width: 520px; width: 100%; max-height: 90vh; max-height: 90dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 24px; box-shadow: 0 25px 50px rgba(0,0,0,0.6); }
 
         .key-recorder-box {
             border: 2px dashed var(--accent-blue);
@@ -365,9 +384,13 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
             <div class="stat-card">
                 <div class="stat-title">Wi-Fi 局域网 IP / 域名</div>
                 <div class="stat-val" id="stat-sta-ip">--</div>
-                <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px; display: flex; justify-content: space-between; align-items: center;" id="stat-ap-status">
+                <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;" id="stat-ap-status">
                     <span id="stat-ap-badge">热点: 192.168.4.1</span>
-                    <a href="http://remotemapper.local" target="_blank" style="color: var(--accent-cyan); text-decoration: none; font-size: 11px;">域名访问 ↗</a>
+                    <span>
+                        <a href="http://remotemapper/" target="_blank" style="color: var(--accent-cyan); text-decoration: none; font-size: 11px;">http://remotemapper</a>
+                        <span style="color: var(--border-color); margin: 0 3px;">|</span>
+                        <a href="http://remotemapper.local" target="_blank" style="color: var(--accent-cyan); text-decoration: none; font-size: 11px;">.local ↗</a>
+                    </span>
                 </div>
             </div>
             <div class="stat-card">
@@ -782,8 +805,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
                         </div>
                         <div>
                             • <strong>自动关 AP 降功耗</strong>：一旦设备成功连上家庭 Wi-Fi 并获取 IP，固件将<strong>立刻关闭 RemoteMapper-AP 热点</strong>以大幅减少射频发热与功耗。<br>
-                            • <strong>后续访问后台</strong>：请将电脑/手机连接同一家庭 Wi-Fi，通过局域网 IP 或统一域名直接访问：<br>
-                            <a href="http://remotemapper.local" target="_blank" style="color: #6ee7b7; font-weight: 700; text-decoration: underline; font-family: monospace;">http://remotemapper.local</a><br>
+                            • <strong>后续访问后台（三种方式任选）</strong>：请将电脑/手机连接同一家庭 Wi-Fi，依次可尝试以下三种地址访问：<br>
+                            1) 主机名直连：<a href="http://remotemapper/" target="_blank" style="color: #6ee7b7; font-weight: 700; text-decoration: underline; font-family: monospace;">http://remotemapper/</a><br>
+                            2) mDNS 域名：<a href="http://remotemapper.local/" target="_blank" style="color: #6ee7b7; font-weight: 700; text-decoration: underline; font-family: monospace;">http://remotemapper.local/</a><br>
+                            3) 路由器分配的<strong>局域网 IP</strong>（保存后下方会自动显示，或在路由器客户端列表中查找 <code>remotemapper</code>）<br>
+                            • <strong>USB 有线兜底</strong>：若路由器开启代理/组播隔离或公司内网导致上述地址均打不开，可用 Chrome/Edge 打开 <a href="https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html" target="_blank" style="color: #93c5fd; text-decoration: underline;">USB 有线配置控制台</a>（或运行离线包 <code>USB有线配置.bat</code>）免网络直连管理。<br>
                             • <strong>防失联保障</strong>：若路由器断电或 Wi-Fi 密码失效，设备将在断开 15 秒后自动重新开启 AP 热点以便重新配网。
                         </div>
                     </div>
@@ -1110,7 +1136,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
             <!-- Keyboard Direct Capture Box -->
             <div class="key-recorder-box" id="key-recorder-box" tabindex="0" onclick="startKeyboardRecording()">
                 <div style="font-size: 13px; color: var(--text-muted);" id="recorder-instruction">
-                    在键盘上按下任意按键或快捷键（支持 Ctrl/Alt/Win/Shift 组合键）
+                    在键盘上按下任意按键或快捷键（支持 Ctrl/Alt/Win/Shift 组合键）<br>
+                    <span style="font-size: 11px; color: #64748b;">📱 手机端或需设单修饰键（如右 Alt），请直接使用下方快捷菜单</span>
                 </div>
                 <div class="key-badge-display" id="recorded-badge-display">
                     <span style="color: var(--text-muted); font-size: 14px; font-weight: normal;">点击此处开始按键录制</span>
@@ -1125,9 +1152,9 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
                 <!-- Quick Key Dropdown -->
                 <div style="margin-bottom: 12px;">
-                    <label style="display:block; font-size:12px; color:var(--accent-cyan); font-weight:600; margin-bottom:4px;">快速预设按键 / 组合键 / 多媒体（网页难捕获组合首选）</label>
-                    <select id="quick-key-select" onchange="onQuickKeySelect(this.value)" style="width:100%; padding:8px 10px; background:#151d2a; border:1px solid #243247; color:#fff; border-radius:8px; font-size:13px; outline:none;">
-                        <option value="">-- 选择常用按键 / 组合键 / 多媒体 --</option>
+                    <label style="display:block; font-size:12px; color:var(--accent-cyan); font-weight:600; margin-bottom:4px;">快速预设按键 / 单修饰键 / 组合键 / 多媒体（手机端与难捕获组合首选）</label>
+                    <select id="quick-key-select" onchange="onQuickKeySelect(this.value)" style="width:100%; min-height:42px; padding:8px 10px; background:#151d2a; border:1px solid #243247; color:#fff; border-radius:8px; font-size:14px; outline:none;">
+                        <option value="">-- 点击选择常用按键 / 单修饰键(如右Alt) / 组合键 --</option>
                         <optgroup label="【纯修饰键组合】（输入法切换 / 全局宏热键前缀）">
                             <option value="m:0x03:0x00">Ctrl + Shift（Windows 输入法 / 语言快速切换）</option>
                             <option value="m:0x09:0x00">Ctrl + Win（系统级辅助快捷键前缀）</option>
@@ -1273,7 +1300,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
                 </div>
 
                 <!-- Numerical Inputs -->
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <div class="adv-code-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                     <div>
                         <label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:4px;">修饰键（左侧: 0x01=Ctrl, 0x02=Shift, 0x04=Alt, 0x08=Win；右侧: 0x10=RCtrl, 0x20=RShift, 0x40=RAlt, 0x80=RWin）</label>
                         <input type="text" id="adv-mod" value="0x00" oninput="onAdvInputChanged()" placeholder="0x00" style="width:100%; padding:8px 10px; background:#151d2a; border:1px solid #243247; color:#fff; border-radius:8px; font-size:13px; outline:none; font-family:monospace;">
@@ -1286,7 +1313,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
             </div>
 
             <!-- Action Buttons -->
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; border-top: 1px solid var(--border-color); padding-top: 16px;">
+            <div class="modal-actions" style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; border-top: 1px solid var(--border-color); padding-top: 16px;">
                 <button class="btn btn-outline" style="font-size: 13px; color: var(--accent-red); border-color: rgba(239,68,68,0.3);" onclick="clearCurrentKeyBinding()">清空映射</button>
                 <div style="display: flex; gap: 10px;">
                     <button class="btn btn-outline" onclick="closeRemapModal()">取消</button>
@@ -3306,14 +3333,21 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
                         box.style.background = 'rgba(16,185,129,0.08)';
                         box.style.borderColor = 'rgba(16,185,129,0.3)';
                         box.innerHTML = '✅ 已连上家庭 Wi-Fi！热点已自动关闭。<br>' +
-                            '局域网直连 IP（推荐）：<a href="http://' + connectedIp + '" target="_blank" style="color:#34d399;font-weight:600;">http://' + connectedIp + '</a><br>' +
-                            'mDNS 域名：<a href="http://remotemapper.local" target="_blank" style="color:#60a5fa;">http://remotemapper.local</a>（部分路由器若限制组播，请用上方 IP）';
+                            '以下三种局域网地址均可访问（任选其一）：<br>' +
+                            '1) 局域网直连 IP：<a href="http://' + connectedIp + '" target="_blank" style="color:#34d399;font-weight:600;">http://' + connectedIp + '</a><br>' +
+                            '2) 主机名直连：<a href="http://remotemapper/" target="_blank" style="color:#60a5fa;font-weight:600;">http://remotemapper/</a><br>' +
+                            '3) mDNS 域名：<a href="http://remotemapper.local/" target="_blank" style="color:#60a5fa;font-weight:600;">http://remotemapper.local/</a><br>' +
+                            '<span style="font-size:12px;color:var(--text-muted);">如因路由器代理/组播限制均无法打开，请用 <a href="https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html" target="_blank" style="color:#93c5fd;">USB 有线控制台</a> 兜底。</span>';
                         fetchStatus();
                     } else {
                         if (box) {
-                            box.innerHTML = 'ℹ️ 配置已下发。连网后设备会自动关闭热点，请切换回家庭 Wi-Fi 并访问 <a href="http://remotemapper.local" target="_blank" style="color:#60a5fa;">http://remotemapper.local</a> 或路由器分配的 IP（可在路由器客户端列表查找 <b>remotemapper</b>）。';
+                            box.innerHTML = 'ℹ️ 配置已下发。连网后设备会自动关闭热点，请切换回家庭 Wi-Fi，通过以下任一方式访问：<br>' +
+                                '• <a href="http://remotemapper/" target="_blank" style="color:#60a5fa;">http://remotemapper/</a><br>' +
+                                '• <a href="http://remotemapper.local/" target="_blank" style="color:#60a5fa;">http://remotemapper.local/</a><br>' +
+                                '• 路由器分配的局域网 IP（在路由器客户端列表查找 <b>remotemapper</b>）<br>' +
+                                '若均无法访问，可使用 <a href="https://cuicui-v5.github.io/RemoteMapper-ESP32/config.html" target="_blank" style="color:#93c5fd;">USB 有线配置控制台</a> 兜底。';
                         }
-                        alert('Wi-Fi 配置已保存，ESP32 正在尝试连接！\n\n【重要提示】\n连接成功后设备将立刻自动关闭 RemoteMapper-AP 热点。\n请将手机/电脑切换至同一家庭网络，使用路由器分配的局域网 IP（客户端名：remotemapper）或域名：\nhttp://remotemapper.local\n访问后台。');
+                        alert('Wi-Fi 配置已保存，ESP32 正在尝试连接！\n\n【重要提示】\n连接成功后设备将自动关闭 RemoteMapper-AP 热点。\n请将手机/电脑切换至同一家庭网络，使用以下任一地址访问后台：\n1. http://remotemapper/\n2. http://remotemapper.local/\n3. 路由器分配的局域网 IP（设备名：remotemapper）\n\n如因网络限制均打不开，可用 Chrome/Edge 打开 USB 有线配置控制台（config.html）作为兜底。');
                     }
                 } else {
                     if (box) box.style.display = 'none';

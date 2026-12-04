@@ -1555,7 +1555,8 @@
             </div>
             <div>
               <strong>后续运行说明：</strong><br>
-              • 【保留配置升级】原有配置（Wi-Fi、热点、按键映射、蓝牙遥控器配对）<strong>已全部保留</strong>，无需重新配置，开机即可直接使用。
+              • 【保留配置升级】原有配置（Wi-Fi、热点、按键映射、蓝牙遥控器配对）<strong>已全部保留</strong>，无需重新配置，开机即可直接使用。<br>
+              • 连入家庭 Wi-Fi 后可通过 <strong>http://remotemapper/</strong>、<strong>http://remotemapper.local/</strong> 或 <strong>路由器分配的局域网 IP</strong> 访问后台；若因网络环境限制均无法访问，可使用上方导航栏的 <a href="config.html" style="color:#60a5fa; text-decoration:underline;">USB 有线配置</a> 作为兜底。
             </div>
           `;
         } else {
@@ -1566,8 +1567,9 @@
             </div>
             <div>
               <strong>后续配置指南：</strong><br>
-              1. 重启后开发板将发射 Wi-Fi 热点 <strong>RemoteMapper-AP</strong>（无密码）；<br>
-              2. 使用手机或电脑连接该热点，在浏览器中打开 <strong>http://192.168.4.1</strong> 开始配对蓝牙遥控器并自定义按键！
+              1. 重启后开发板将发射 Wi-Fi 热点 <strong>RemoteMapper-AP</strong>（无密码），连接后访问 <strong>http://192.168.4.1</strong> 开始配对遥控器与配置 Wi-Fi；<br>
+              2. 连入家庭 Wi-Fi 后，可通过 <strong>http://remotemapper/</strong>、<strong>http://remotemapper.local/</strong> 或 <strong>路由器分配的 IP</strong>（任选其一）访问后台；<br>
+              3. 若无线/域名方式均无法打开，可直接使用顶部导航的 <a href="config.html" style="color:#60a5fa; text-decoration:underline;">USB 有线配置</a> 作为兜底。
             </div>
           `;
         }
