@@ -4,7 +4,10 @@
 #include "audio/audio_pipeline.h"
 #include "log/app_log.h"
 #include "tusb.h"
+#include "device/dcd.h"
 #include "device/usbd_pvt.h"
+#include "esp_timer.h"
+#include "soc/usb_reg.h"
 #include "soc/usb_struct.h"
 
 #define UAC_DESC_TOTAL_LEN  108
@@ -21,59 +24,94 @@ static bool          s_uac_initialized = false;
 static uint8_t  s_mic_mute   = 0;
 static int16_t  s_mic_volume = 0x0000;
 
-static DRAM_ATTR int16_t s_tx_buf[32]; // 32 samples (64 bytes) for 2ms batches
-
-// We cannot use xfer_cb because queuing inside xfer_cb misses alternating frames (500Hz).
-// The solution: A dedicated 500Hz FreeRTOS task (every 2ms). It reads 32 samples
-// (64 bytes) and sends them. Because 2ms > 1ms, the USB hardware is guaranteed to
-// be free. The average rate is exactly 16000 samples/sec, which Windows UAC perfectly
-// absorbs despite the 1ms endpoint polling rate.
-// ---------------------------------------------------------------------------
+// The host polls every 2 ms, so each packet contains 32 samples at 16 kHz.
+static DRAM_ATTR int16_t s_tx_buf[32];
 static volatile uint32_t s_xfer_cb_count = 0;
-static volatile bool     s_uac_ep_opened = false;
+static bool              s_uac_ep_opened = false;
+static bool              s_uac_odd_frame = false;
 static volatile bool     s_watchdog_rearm_pending = false;
+static volatile uint32_t s_watchdog_xfer_count = 0;
 
-static void uac_rearm_iso_endpoint(uint8_t rhport, bool flip_frame_parity) {
-    uint8_t ep_addr = (uint8_t)(s_uac_ep_in | 0x80);
-    if (!s_uac_ep_opened) {
-        tusb_desc_endpoint_t ep = {0};
-        ep.bLength          = sizeof(tusb_desc_endpoint_t);
-        ep.bDescriptorType  = TUSB_DESC_ENDPOINT;
-        ep.bEndpointAddress = ep_addr;
-        ep.bmAttributes.xfer = TUSB_XFER_ISOCHRONOUS;
-        ep.bmAttributes.sync = 1;
-        ep.wMaxPacketSize   = 64;
-        ep.bInterval        = 2;
-        s_uac_ep_opened = usbd_edpt_open(rhport, &ep);
-        if (!s_uac_ep_opened) {
-            app_log("UAC", "Warning: usbd_edpt_open(0x%02X) failed", ep_addr);
-            return;
+static bool uac_wait_for_flag(volatile const uint32_t& reg, uint32_t mask, bool set) {
+    const int64_t deadline = esp_timer_get_time() + 2000;
+    while (((reg & mask) != 0) != set) {
+        if (esp_timer_get_time() >= deadline || (USB0.gintsts & USB_USBRST_M)) {
+            return false;
         }
     }
-
-    if (flip_frame_parity && s_uac_ep_in > 0 && s_uac_ep_in < USB_IN_EP_NUM) {
-        // Non-blocking parity flip (SEVNFRM bit 28 / SODDFRM bit 29) if ISO IN missed phase.
-        // Never call usbd_edpt_stall() here: dcd_edpt_stall() busy-waits on INEPNAKEFF/EPDISBLD
-        // and can deadlock the usbd task & freeze Windows audio URBs across PC reboot.
-        uint32_t ctl = USB0.in_ep_reg[s_uac_ep_in].diepctl;
-        uint32_t eonum = (ctl >> 16) & 1U;
-        USB0.in_ep_reg[s_uac_ep_in].diepctl = ctl | (eonum ? (1U << 28) : (1U << 29));
-    }
-
-    if (!usbd_edpt_busy(rhport, ep_addr)) {
-        memset(s_tx_buf, 0, 64);
-        if (!usbd_edpt_xfer(rhport, ep_addr, (uint8_t*)s_tx_buf, 64)) {
-            app_log("UAC", "Warning: initial usbd_edpt_xfer(0x%02X) failed", ep_addr);
-        }
-    }
+    return true;
 }
 
-static void uac_watchdog_defer_cb(void* param) {
-    (void)param;
-    s_watchdog_rearm_pending = false;
-    if (s_uac_streaming && tud_mounted() && !tud_suspended() && ((USB0.dsts & 1) == 0)) {
-        uac_rearm_iso_endpoint(0, true);
+static bool uac_queue_packet(uint8_t rhport, bool with_audio) {
+    const uint8_t ep_addr = (uint8_t)(s_uac_ep_in | 0x80);
+    if (!s_uac_ep_opened || usbd_edpt_busy(rhport, ep_addr)) return false;
+    volatile usb_in_endpoint_t& ep = USB0.in_ep_reg[s_uac_ep_in];
+    if (ep.diepctl & USB_D_EPENA1_M) return false;
+
+    // Arduino's DWC2 driver selects frame parity itself only for bInterval=1.
+    // Set it while disabled and keep the same phase for each 2 ms packet.
+    ep.diepctl = (ep.diepctl & ~(USB_DI_SETD0PID1_M | USB_DI_SETD1PID1_M)) |
+                 (s_uac_odd_frame ? USB_DI_SETD1PID1_M : USB_DI_SETD0PID1_M);
+    memset(s_tx_buf, 0, sizeof(s_tx_buf));
+    if (with_audio && !s_mic_mute) {
+        const size_t sample_count = sizeof(s_tx_buf) / sizeof(s_tx_buf[0]);
+        audio_pipeline_read_for_usb(&g_audio_pipeline, s_tx_buf, sample_count);
     }
+    if (!usbd_edpt_xfer(rhport, ep_addr, (uint8_t*)s_tx_buf, sizeof(s_tx_buf))) return false;
+    return true;
+}
+
+// Finish the canceled transfer through TinyUSB so it releases its BUSY flag.
+// Do not close/reopen the endpoint, which would allocate another TX FIFO.
+static bool uac_abort_stalled_packet(uint8_t rhport) {
+    volatile usb_in_endpoint_t& ep = USB0.in_ep_reg[s_uac_ep_in];
+    const uint8_t ep_addr = (uint8_t)(s_uac_ep_in | 0x80);
+    const uint32_t fifo = (ep.diepctl & USB_D_TXFNUM1_M) >> USB_D_TXFNUM1_S;
+    if (fifo == 0 || (USB0.grstctl & USB_TXFFLSH_M)) return false;
+
+    dcd_int_disable(rhport);
+    bool aborted = false;
+    do {
+        // A real completion or bus reset can already be pending in the ISR.
+        if ((USB0.gintsts & USB_USBRST_M) || (ep.diepint & USB_D_XFERCOMPL0_M)) break;
+        if (!(ep.diepctl & USB_D_EPENA1_M) && !(ep.dieptsiz & USB_D_PKTCNT1_M)) break;
+
+        if (ep.diepctl & USB_D_EPENA1_M) {
+            ep.diepctl |= USB_DI_SNAK1_M;
+            if (!uac_wait_for_flag(ep.diepint, USB_D_INEPNAKEFF1_M, true) ||
+                (ep.diepint & USB_D_XFERCOMPL0_M)) break;
+            ep.diepctl |= USB_D_EPDIS1_M;
+            if (!uac_wait_for_flag(ep.diepctl, USB_D_EPENA1_M, false)) break;
+            ep.diepint = USB_D_EPDISBLD0_M;
+        }
+        if ((USB0.gintsts & USB_USBRST_M) || (ep.diepint & USB_D_XFERCOMPL0_M)) break;
+
+        USB0.dtknqr4_fifoemptymsk &= ~(1U << s_uac_ep_in);
+        USB0.grstctl = (fifo << USB_TXFNUM_S) | USB_TXFFLSH_M;
+        if (!uac_wait_for_flag(USB0.grstctl, USB_TXFFLSH_M, false)) break;
+
+        s_uac_odd_frame = !s_uac_odd_frame;
+        dcd_event_xfer_complete(rhport, ep_addr, 0, XFER_RESULT_FAILED, false);
+        aborted = true;
+    } while (false);
+    dcd_int_enable(rhport);
+    return aborted;
+}
+
+static void uac_watchdog_defer_cb(void*) {
+    if (s_uac_streaming && s_uac_ep_opened && tud_mounted() && !tud_suspended() &&
+        ((USB0.dsts & 1) == 0) && s_watchdog_xfer_count == s_xfer_cb_count) {
+        const uint8_t ep_addr = (uint8_t)(s_uac_ep_in | 0x80);
+        if (usbd_edpt_busy(0, ep_addr)) {
+            if (uac_abort_stalled_packet(0)) {
+                app_log("UAC", "Canceled stalled audio packet, retrying on %s frames",
+                        s_uac_odd_frame ? "odd" : "even");
+            }
+        } else {
+            uac_queue_packet(0, false);
+        }
+    }
+    s_watchdog_rearm_pending = false;
 }
 
 static void uac_watchdog_task(void* arg) {
@@ -86,11 +124,10 @@ static void uac_watchdog_task(void* arg) {
         if (tud_mounted() && !tud_suspended() && ((USB0.dsts & 1) == 0) && s_uac_streaming) {
             if (s_xfer_cb_count == last_count) {
                 stuck_ticks += 100;
-                if (stuck_ticks >= 3000 && !s_watchdog_rearm_pending) { // Relaxed to 3.0 seconds
-                    app_log("UAC", "Watchdog: Isochronous IN idle/stalled for 3s. Rearming endpoint on usbd task...");
+                if (stuck_ticks >= 500 && !s_watchdog_rearm_pending) {
+                    s_watchdog_xfer_count = s_xfer_cb_count;
                     s_watchdog_rearm_pending = true;
                     usbd_defer_func(uac_watchdog_defer_cb, NULL, false);
-                    last_count = s_xfer_cb_count;
                     stuck_ticks = 0;
                 }
             } else {
@@ -158,6 +195,7 @@ static void uac_driver_reset(uint8_t rhport) {
     s_uac_alt = 0;
     s_xfer_cb_count = 0;
     s_uac_ep_opened = false;
+    s_uac_odd_frame = false;
     s_watchdog_rearm_pending = false;
     app_log("UAC", "USB Bus Reset detected -> UAC state reset");
 }
@@ -184,6 +222,11 @@ static uint16_t uac_driver_open(uint8_t rhport, tusb_desc_interface_t const *des
 static bool uac_driver_control_xfer_cb(uint8_t rhport, uint8_t stage,
                                          tusb_control_request_t const *req) {
     if (stage == CONTROL_STAGE_ACK) {
+        if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_STANDARD &&
+            req->bRequest == TUSB_REQ_SET_INTERFACE &&
+            (uint8_t)req->wIndex == s_uac_itf_as && s_uac_streaming) {
+            uac_queue_packet(rhport, false);
+        }
         if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS && req->bRequest == 0x01) {
             uint8_t target_itf = (uint8_t)req->wIndex;
             if (target_itf == s_uac_itf_ac || target_itf == s_uac_itf_as || target_itf == 0x02) {
@@ -212,9 +255,6 @@ static bool uac_driver_control_xfer_cb(uint8_t rhport, uint8_t stage,
             app_log("UAC", "SET_INTERFACE itf=%u alt=%u (streaming=%d, mute=%u)",
                     itf, alt, s_uac_streaming ? 1 : 0, s_mic_mute);
             
-            if (alt == 1) {
-                uac_rearm_iso_endpoint(rhport, false);
-            }
             return tud_control_status(rhport, req);
         } else if (req->bRequest == TUSB_REQ_GET_INTERFACE) {
             uint8_t itf = (uint8_t)req->wIndex;
@@ -253,29 +293,14 @@ static bool uac_driver_control_xfer_cb(uint8_t rhport, uint8_t stage,
 
 static bool uac_driver_xfer_cb(uint8_t rhport, uint8_t ep_addr,
                                  xfer_result_t result, uint32_t xferred_bytes) {
-    if (ep_addr == (uint8_t)(s_uac_ep_in | 0x80)) {
-        if (s_uac_streaming) {
-            memset(s_tx_buf, 0, 64);
-            if (!s_mic_mute) {
-                audio_pipeline_read_for_usb(&g_audio_pipeline, s_tx_buf, 32);
-            }
-            if (!usbd_edpt_xfer(rhport, ep_addr, (uint8_t*)s_tx_buf, 64)) {
-                static uint32_t s_last_fail_log_ms = 0;
-                uint32_t now = millis();
-                if (now - s_last_fail_log_ms > 2000) {
-                    s_last_fail_log_ms = now;
-                    app_log("UAC", "Warning: usbd_edpt_xfer(0x%02X) rejected in xfer_cb (busy=%d)", ep_addr, usbd_edpt_busy(rhport, ep_addr) ? 1 : 0);
-                }
-            }
-            
-            static uint32_t loop_counter = 0;
-            loop_counter++;
-            s_xfer_cb_count++;
-            if (loop_counter % 1000 == 0) {
-                app_log("UAC", "USB TX alive: streaming true, ringbuf avail: %d, mute: %u", audio_ring_buffer_available_read(&g_audio_pipeline.ring_buf), s_mic_mute);
-            }
-        }
-        return true;
+    if (ep_addr != (uint8_t)(s_uac_ep_in | 0x80)) return true;
+    const bool sent = result == XFER_RESULT_SUCCESS && xferred_bytes != 0;
+    if (sent && ++s_xfer_cb_count % 1000 == 0) {
+        app_log("UAC", "USB TX alive: streaming=%d, ringbuf avail: %d, mute: %u",
+                s_uac_streaming, audio_ring_buffer_available_read(&g_audio_pipeline.ring_buf), s_mic_mute);
+    }
+    if (s_uac_streaming) {
+        uac_queue_packet(rhport, sent);
     }
     return true;
 }
@@ -319,7 +344,7 @@ bool uac_microphone_init(void) {
         return false;
     }
     s_uac_initialized = true;
-    app_log("UAC", "UAC 1.0 Microphone ready (EP %d IN, Interrupt + Watchdog)", s_uac_ep_in);
+    app_log("UAC", "UAC 1.0 Microphone ready (EP %d IN, bounded transfer recovery)", s_uac_ep_in);
     return true;
 }
 
