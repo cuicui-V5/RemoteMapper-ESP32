@@ -28,6 +28,7 @@ static int16_t  s_mic_volume = 0x0000;
 static DRAM_ATTR int16_t s_tx_buf[32];
 static volatile uint32_t s_xfer_cb_count = 0;
 static bool              s_uac_ep_opened = false;
+static tusb_desc_endpoint_t s_uac_ep_desc = {};
 static bool              s_uac_odd_frame = false;
 static volatile bool     s_watchdog_rearm_pending = false;
 static volatile uint32_t s_watchdog_xfer_count = 0;
@@ -40,6 +41,14 @@ static bool uac_wait_for_flag(volatile const uint32_t& reg, uint32_t mask, bool 
         }
     }
     return true;
+}
+
+// Retry a failed open, but never allocate another FIFO for an open endpoint.
+static bool uac_ensure_endpoint(uint8_t rhport) {
+    if (!s_uac_ep_opened && s_uac_ep_desc.bLength) {
+        s_uac_ep_opened = usbd_edpt_open(rhport, &s_uac_ep_desc);
+    }
+    return s_uac_ep_opened;
 }
 
 static bool uac_queue_packet(uint8_t rhport, bool with_audio) {
@@ -99,8 +108,9 @@ static bool uac_abort_stalled_packet(uint8_t rhport) {
 }
 
 static void uac_watchdog_defer_cb(void*) {
-    if (s_uac_streaming && s_uac_ep_opened && tud_mounted() && !tud_suspended() &&
-        ((USB0.dsts & 1) == 0) && s_watchdog_xfer_count == s_xfer_cb_count) {
+    if (s_uac_streaming && tud_mounted() && !tud_suspended() &&
+        ((USB0.dsts & 1) == 0) && s_watchdog_xfer_count == s_xfer_cb_count &&
+        uac_ensure_endpoint(0)) {
         const uint8_t ep_addr = (uint8_t)(s_uac_ep_in | 0x80);
         if (usbd_edpt_busy(0, ep_addr)) {
             if (uac_abort_stalled_packet(0)) {
@@ -195,6 +205,7 @@ static void uac_driver_reset(uint8_t rhport) {
     s_uac_alt = 0;
     s_xfer_cb_count = 0;
     s_uac_ep_opened = false;
+    s_uac_ep_desc = {};
     s_uac_odd_frame = false;
     s_watchdog_rearm_pending = false;
     app_log("UAC", "USB Bus Reset detected -> UAC state reset");
@@ -208,9 +219,8 @@ static uint16_t uac_driver_open(uint8_t rhport, tusb_desc_interface_t const *des
         if (p[1] == TUSB_DESC_INTERFACE) {
             if (((tusb_desc_interface_t const*)p)->bInterfaceClass != TUSB_CLASS_AUDIO) break;
         } else if (p[1] == TUSB_DESC_ENDPOINT) {
-            if (usbd_edpt_open(rhport, (tusb_desc_endpoint_t const *)p)) {
-                s_uac_ep_opened = true;
-            } else {
+            memcpy(&s_uac_ep_desc, p, sizeof(s_uac_ep_desc));
+            if (!uac_ensure_endpoint(rhport)) {
                 app_log("UAC", "Warning: uac_driver_open usbd_edpt_open failed");
             }
         }
@@ -224,7 +234,7 @@ static bool uac_driver_control_xfer_cb(uint8_t rhport, uint8_t stage,
     if (stage == CONTROL_STAGE_ACK) {
         if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_STANDARD &&
             req->bRequest == TUSB_REQ_SET_INTERFACE &&
-            (uint8_t)req->wIndex == s_uac_itf_as && s_uac_streaming) {
+            (uint8_t)req->wIndex == s_uac_itf_as && s_uac_streaming && uac_ensure_endpoint(rhport)) {
             uac_queue_packet(rhport, false);
         }
         if (req->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS && req->bRequest == 0x01) {
